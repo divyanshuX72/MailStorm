@@ -1,4 +1,4 @@
-#         🚀 Email Campaign Management Platform
+#  🚀 Email Campaign Management Platform
 
 <p align="center">
   <img src="https://img.shields.io/badge/React-19.0-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React 19" />
@@ -37,7 +37,7 @@
 
 ## 🌟 Overview
 
-The **Atreal CSO & Email Campaign Platform** is a full-stack solution designed for high-deliverability email marketing, lead tracking, automated outreach, and intelligent campaign orchestration. 
+The ** CSO & Email Campaign Platform** is a full-stack solution designed for high-deliverability email marketing, lead tracking, automated outreach, and intelligent campaign orchestration. 
 
 It combines a sleek, modern **React 19 web dashboard** with a robust **Node.js/Express & Prisma REST backend**, plus an interactive **multi-agent terminal CLI** for automated sales intelligence powered by OpenRouter AI.
 
