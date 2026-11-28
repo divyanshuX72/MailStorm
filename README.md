@@ -1,4 +1,4 @@
-# Email Campaign Management Platform
+#         🚀 Email Campaign Management Platform
 
 <p align="center">
   <img src="https://img.shields.io/badge/React-19.0-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React 19" />
