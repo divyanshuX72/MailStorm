@@ -1,4 +1,4 @@
-# 🚀 Atreal CSO & Email Campaign Management Platform
+# Email Campaign Management Platform
 
 <p align="center">
   <img src="https://img.shields.io/badge/React-19.0-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React 19" />
@@ -29,7 +29,6 @@
 - [Environment Configuration](#-environment-configuration)
 - [Installation & Quick Start](#-installation--quick-start)
 - [Default Login Credentials](#-default-login-credentials)
-- [Atreal CSO Agent CLI](#-atreal-cso-agent-cli)
 - [REST API Endpoints](#-rest-api-endpoints)
 - [Troubleshooting & FAQs](#-troubleshooting--faqs)
 - [License](#-license)
@@ -85,7 +84,7 @@ graph TD
 - Interactive time-series charts powered by **Recharts**.
 - Full audit logs and downloadable reports.
 
-### 🤖 Atreal Multi-Agent CSO System & CLI
+### 🤖 Multi-Agent CSO System & CLI
 - **Terminal REPL (`npm run cli`):** Command-line sales environment with 7+ dedicated AI agents:
   - 📩 `/email` — Email Agent (Outreach strategy & copy generation)
   - 🎯 `/lead` — Lead Agent (Prospect discovery & qualification)
