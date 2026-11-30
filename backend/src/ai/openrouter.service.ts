@@ -113,7 +113,7 @@ async function callOpenRouter(
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${apiKey}`,
-        'HTTP-Referer': 'http://localhost:5173',
+        'HTTP-Referer': process.env.FRONTEND_URL || env.APP_URL,
         'X-Title': 'Email Campaign AI Command',
       },
       body: JSON.stringify({

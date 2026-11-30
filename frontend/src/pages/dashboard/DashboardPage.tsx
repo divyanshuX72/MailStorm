@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { reportsApi } from '@/services/data.service';
 import { motion } from 'framer-motion';
 import {
-  Users, Send, CheckCircle2, XCircle, Server, FileText,
+  Users, Send, CheckCircle2, XCircle, Server,
   TrendingUp, Mail,
 } from 'lucide-react';
 

@@ -11,7 +11,7 @@ import toast from 'react-hot-toast';
 import type { SmtpAccount } from '@/types';
 import {
   Plus, Server, Trash2, Edit, TestTube, Star, StarOff,
-  Power, PowerOff, Loader2, X, Mail,
+  Power, PowerOff, Loader2, Mail,
 } from 'lucide-react';
 
 const PROVIDER_PRESETS: Record<string, { host: string; port: number; encryption: string }> = {

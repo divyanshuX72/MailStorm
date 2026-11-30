@@ -9,7 +9,7 @@ import { Modal } from '@/components/ui/Modal';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import type { Template } from '@/types';
-import { Plus, FileText, Trash2, Edit, Eye, X, Loader2, Code, Type } from 'lucide-react';
+import { Plus, FileText, Trash2, Edit, Eye, Loader2, Code, Type } from 'lucide-react';
 
 export default function TemplatesPage() {
   const queryClient = useQueryClient();

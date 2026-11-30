@@ -38,7 +38,7 @@ const envSchema = z.object({
 
   // File Uploads
   MAX_FILE_SIZE: z.string().transform(Number).default('10485760'),
-  UPLOAD_DIR: z.string().default('./uploads'),
+  UPLOAD_DIR: z.string().default(process.env.VERCEL ? '/tmp/uploads' : './uploads'),
 
   // Logging
   LOG_LEVEL: z.string().default('dev'),

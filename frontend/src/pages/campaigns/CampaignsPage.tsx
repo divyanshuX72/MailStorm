@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { campaignsApi, smtpApi, templatesApi, contactsApi } from '@/services/data.service';
+import { campaignsApi, smtpApi, templatesApi } from '@/services/data.service';
 import { useGroups } from '@/hooks/useGroups';
 import { Modal } from '@/components/ui/Modal';
 import { motion } from 'framer-motion';
@@ -13,7 +13,7 @@ import toast from 'react-hot-toast';
 import type { Campaign, SmtpAccount, Template } from '@/types';
 import {
   Plus, Send, Trash2, Play, Pause, StopCircle, Copy,
-  X, Loader2, Search, ChevronLeft, ChevronRight, Eye,
+  Loader2, Search, ChevronLeft, ChevronRight, Eye,
   RotateCcw, Clock, CheckCircle2, XCircle, RefreshCw,
 } from 'lucide-react';
 

@@ -10,6 +10,8 @@ export const corsOptions: cors.CorsOptions = {
   origin: (origin, callback) => {
     const allowedOrigins = [
       ...env.CORS_ORIGIN.split(',').map((o) => o.trim()),
+      ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL] : []),
+      ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
       'http://127.0.0.1:5173',
       'http://localhost:5173'
     ];

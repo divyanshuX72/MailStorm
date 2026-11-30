@@ -3,14 +3,12 @@
  * Collapsible sidebar with role-based menu items and active state
  */
 
-import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/authStore';
 import {
   LayoutDashboard,
-  Mail,
   Users,
   FileText,
   Send,

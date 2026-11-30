@@ -8,10 +8,9 @@ import { contactsApi } from '@/services/data.service';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useGroups } from '@/hooks/useGroups';
 import { Modal } from '@/components/ui/Modal';
-import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import type { Contact } from '@/types';
-import { Plus, Search, Upload, Trash2, Edit, Users, X, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Plus, Search, Upload, Trash2, Edit, Users, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export default function ContactsPage() {
   const queryClient = useQueryClient();

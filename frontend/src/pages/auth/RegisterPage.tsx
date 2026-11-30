@@ -7,7 +7,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { authApi } from '@/services/auth.service';
 import toast from 'react-hot-toast';
-import { Eye, EyeOff, Loader2, Mail, Lock, User, Phone } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Mail, Lock, User } from 'lucide-react';
 
 export default function RegisterPage() {
   const navigate = useNavigate();
