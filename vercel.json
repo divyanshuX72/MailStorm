@@ -4,10 +4,12 @@
     "backend": {
       "root": "backend",
       "framework": "express",
+      "entrypoint": "src/app.ts",
+      "outputDirectory": ".",
       "installCommand": "npm ci --include=dev",
       "functions": {
         "src/app.ts": {
-          "includeFiles": "node_modules/{express/**,.prisma/client/schema.prisma,.prisma/client/libquery_engine-rhel-openssl-3.0.x.so.node}"
+          "includeFiles": "{backend/node_modules,node_modules}/.prisma/client/{schema.prisma,libquery_engine-rhel-openssl-3.0.x.so.node}"
         }
       },
       "bindings": [
