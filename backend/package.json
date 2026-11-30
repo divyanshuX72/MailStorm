@@ -2,7 +2,7 @@
   "name": "email-campaign-backend",
   "version": "1.0.0",
   "description": "Enterprise Email Campaign Management System - Backend API",
-  "main": "dist/server.js",
+  "main": "dist/app.js",
   "scripts": {
     "dev": "nodemon",
     "build": "prisma generate && tsc",
