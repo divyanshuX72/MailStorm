@@ -1,6 +1,3 @@
-<div align="center">
-
-![MailStorm — a product of TechDwar Technologies](docs/assets/mailstorm-banner.svg)
 
 # MailStorm
 
