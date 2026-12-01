@@ -22,28 +22,28 @@ class CampaignService {
    * Create a new campaign
    */
   async create(userId: string, input: CampaignInput): Promise<Campaign> {
-    // Verify SMTP account exists and belongs to user
-    const smtp = await smtpRepository.findById(input.smtpAccountId);
+    const contactsPromise =
+      input.contactIds && input.contactIds.length > 0
+        ? contactRepository.findByIds(input.contactIds, userId)
+        : input.contactGroup
+          ? contactRepository.findByGroup(userId, input.contactGroup)
+          : Promise.resolve(null);
+
+    const [smtp, template, contacts] = await Promise.all([
+      smtpRepository.findById(input.smtpAccountId),
+      templateRepository.findById(input.templateId),
+      contactsPromise,
+    ]);
+
     if (!smtp || smtp.userId !== userId) {
       throw new AppError('SMTP account not found', 404);
     }
-
-    // Verify template exists and belongs to user
-    const template = await templateRepository.findById(input.templateId);
     if (!template || template.userId !== userId) {
       throw new AppError('Template not found', 404);
     }
-
-    // Get contacts for the campaign
-    let contacts;
-    if (input.contactIds && input.contactIds.length > 0) {
-      contacts = await contactRepository.findByIds(input.contactIds, userId);
-    } else if (input.contactGroup) {
-      contacts = await contactRepository.findByGroup(userId, input.contactGroup);
-    } else {
+    if (!contacts) {
       throw new AppError('Either contactGroup or contactIds must be provided', 400);
     }
-
     if (contacts.length === 0) {
       throw new AppError('No active contacts found for this campaign', 400);
     }
@@ -79,9 +79,9 @@ class CampaignService {
       await fileService.linkFilesToTarget(userId, input.fileIds, { campaignId: campaign.id });
     }
 
-    await this.logActivity(userId, 'CREATE', campaign.id);
+    void this.logActivity(userId, 'CREATE', campaign.id);
     if (status === 'SCHEDULED' && campaign.scheduledAt) {
-      await notificationService.create({
+      void notificationService.create({
         userId,
         title: 'Campaign Scheduled',
         message: `Campaign "${campaign.name}" scheduled for ${campaign.scheduledAt.toISOString()} (${contacts.length} recipients).`,
@@ -165,41 +165,58 @@ class CampaignService {
   /**
    * Start a campaign immediately
    */
-  async start(id: string, userId: string): Promise<void> {
+  async start(id: string, userId: string) {
     const campaign = await campaignRepository.findById(id);
     if (!campaign || campaign.userId !== userId) {
       throw new AppError('Campaign not found', 404);
     }
 
-    if (!['DRAFT', 'SCHEDULED'].includes(campaign.status)) {
+    if (!['DRAFT', 'SCHEDULED', 'PAUSED'].includes(campaign.status)) {
       throw new AppError(`Campaign cannot be started from status: ${campaign.status}`, 400);
     }
 
-    await queueService.startCampaign(id);
-    await this.logActivity(userId, 'SEND', id);
+    const result = await queueService.startCampaign(id);
+    void this.logActivity(userId, 'SEND', id);
+    return result;
+  }
+
+  /**
+   * Process one batch tick for a running campaign
+   */
+  async tick(id: string, userId: string) {
+    const campaign = await campaignRepository.findById(id);
+    if (!campaign || campaign.userId !== userId) {
+      throw new AppError('Campaign not found', 404);
+    }
+    return queueService.processTick(id);
   }
 
   /**
    * Pause a running campaign
    */
-  async pause(id: string, userId: string): Promise<void> {
+  async pause(id: string, userId: string) {
     const campaign = await campaignRepository.findById(id);
     if (!campaign || campaign.userId !== userId) {
       throw new AppError('Campaign not found', 404);
     }
 
     if (campaign.status !== 'RUNNING') {
-      throw new AppError('Only running campaigns can be paused', 400);
+      const reconciled = await queueService.getProgress(id);
+      return {
+        ...reconciled,
+        message: reconciled.status === 'COMPLETED' ? 'Campaign already completed' : `Campaign is ${reconciled.status}`,
+      };
     }
 
-    await queueService.pauseCampaign(id);
-    await this.logActivity(userId, 'PAUSE', id);
+    const result = await queueService.pauseCampaign(id);
+    void this.logActivity(userId, 'PAUSE', id);
+    return result;
   }
 
   /**
    * Resume a paused campaign
    */
-  async resume(id: string, userId: string): Promise<void> {
+  async resume(id: string, userId: string) {
     const campaign = await campaignRepository.findById(id);
     if (!campaign || campaign.userId !== userId) {
       throw new AppError('Campaign not found', 404);
@@ -209,14 +226,15 @@ class CampaignService {
       throw new AppError('Only paused campaigns can be resumed', 400);
     }
 
-    await queueService.resumeCampaign(id);
-    await this.logActivity(userId, 'RESUME', id);
+    const result = await queueService.resumeCampaign(id);
+    void this.logActivity(userId, 'RESUME', id);
+    return result;
   }
 
   /**
    * Cancel a campaign
    */
-  async cancel(id: string, userId: string): Promise<void> {
+  async cancel(id: string, userId: string) {
     const campaign = await campaignRepository.findById(id);
     if (!campaign || campaign.userId !== userId) {
       throw new AppError('Campaign not found', 404);
@@ -226,21 +244,23 @@ class CampaignService {
       throw new AppError('Campaign cannot be cancelled in its current status', 400);
     }
 
-    await queueService.cancelCampaign(id);
-    await this.logActivity(userId, 'CANCEL', id);
+    const result = await queueService.cancelCampaign(id);
+    void this.logActivity(userId, 'CANCEL', id);
+    return result;
   }
 
   /**
    * Retry failed emails
    */
-  async retryFailed(id: string, userId: string): Promise<void> {
+  async retryFailed(id: string, userId: string) {
     const campaign = await campaignRepository.findById(id);
     if (!campaign || campaign.userId !== userId) {
       throw new AppError('Campaign not found', 404);
     }
 
-    await queueService.retryFailed(id);
-    await this.logActivity(userId, 'SEND', id);
+    const result = await queueService.retryFailed(id);
+    void this.logActivity(userId, 'SEND', id);
+    return result;
   }
 
   /**
@@ -321,69 +341,169 @@ class CampaignService {
   }
 
   /**
-   * Run a campaign again (duplicate with exact recipients and start)
+   * Preview rerun recipient breakdown & suggested name before creating rerun
    */
-  async rerun(id: string, userId: string): Promise<Campaign> {
+  async getRerunPreview(id: string, userId: string) {
     const original = await campaignRepository.findById(id);
     if (!original || original.userId !== userId) {
       throw new AppError('Campaign not found', 404);
     }
 
-    // 1. Create a new campaign, copying fields
+    const [stats, nextRerunInfo] = await Promise.all([
+      prisma.campaignRecipient.groupBy({
+        by: ['status'],
+        where: { campaignId: id },
+        _count: { status: true },
+      }),
+      this.getNextRerunMetadata(original, userId),
+    ]);
+
+    let sentCount = 0;
+    let failedCount = 0;
+    let pendingCount = 0;
+    let totalRecipients = 0;
+
+    stats.forEach((s) => {
+      totalRecipients += s._count.status;
+      if (s.status === 'SENT') sentCount += s._count.status;
+      else if (s.status === 'FAILED' || s.status === 'BOUNCED') failedCount += s._count.status;
+      else pendingCount += s._count.status;
+    });
+
+    return {
+      sourceCampaignId: original.id,
+      sourceCampaignName: original.name,
+      suggestedName: nextRerunInfo.suggestedName,
+      rerunNumber: nextRerunInfo.rerunNumber,
+      totalRecipients,
+      sentCount,
+      failedCount,
+      pendingCount,
+      unsentAndFailedCount: failedCount + pendingCount,
+    };
+  }
+
+  private async getNextRerunMetadata(original: { id: string; name: string; parentCampaignId: string | null }, userId: string) {
+    const rootId = original.parentCampaignId || original.id;
+    const baseName = original.name.replace(/(?:\s*\(Rerun(?:\s*#\d+)?\))+$/i, '').trim() || original.name;
+
+    const existingReruns = await prisma.campaign.findMany({
+      where: {
+        userId,
+        OR: [{ parentCampaignId: rootId }, { parentCampaignId: original.id }],
+      },
+      select: { rerunNumber: true },
+    });
+
+    const maxNum = existingReruns.reduce((max, r) => Math.max(max, r.rerunNumber || 0), 0);
+    const rerunNumber = Math.max(maxNum + 1, existingReruns.length + 1);
+    return {
+      rootId,
+      rerunNumber,
+      suggestedName: `${baseName} (Rerun #${rerunNumber})`,
+    };
+  }
+
+  /**
+   * Create a rerun draft campaign with explicit recipient targeting (never auto-sends!)
+   */
+  async rerun(
+    id: string,
+    userId: string,
+    options?: { targetMode?: 'UNSENT_AND_FAILED' | 'ALL' }
+  ): Promise<Campaign> {
+    const original = await campaignRepository.findById(id);
+    if (!original || original.userId !== userId) {
+      throw new AppError('Campaign not found', 404);
+    }
+
+    const { suggestedName, rerunNumber } = await this.getNextRerunMetadata(original, userId);
+
+    const allRecipients = await prisma.campaignRecipient.findMany({
+      where: { campaignId: id },
+      select: { contactId: true, status: true },
+    });
+
+    const unsentAndFailed = allRecipients.filter((r) => r.status !== 'SENT');
+    const targetMode =
+      options?.targetMode || (unsentAndFailed.length > 0 ? 'UNSENT_AND_FAILED' : 'ALL');
+    const selectedRecipients =
+      targetMode === 'UNSENT_AND_FAILED' ? unsentAndFailed : allRecipients;
+
+    if (selectedRecipients.length === 0) {
+      throw new AppError(
+        'All recipients in this campaign were already sent. Choose "Include all recipients" if you intentionally want to send again.',
+        400
+      );
+    }
+
+    // 1. Create the rerun as DRAFT (user must explicitly review and click Start)
     const campaign = await campaignRepository.create({
-      name: `${original.name} (Rerun)`,
+      name: suggestedName,
       subject: original.subject,
       status: 'DRAFT',
-      totalRecipients: original.totalRecipients,
+      totalRecipients: selectedRecipients.length,
       batchSize: original.batchSize,
       delayMs: original.delayMs,
       retryAttempts: original.retryAttempts,
       contactGroup: original.contactGroup,
+      rerunNumber,
+      parentCampaign: { connect: { id: original.id } },
       user: { connect: { id: userId } },
       smtpAccount: { connect: { id: original.smtpAccountId } },
       template: { connect: { id: original.templateId } },
     });
 
-    // 2. Fetch all recipients from original campaign
-    const originalRecipients = await prisma.campaignRecipient.findMany({
-      where: { campaignId: id },
-      select: { contactId: true },
-    });
-
-    if (originalRecipients.length > 0) {
-      // 3. Bulk insert new recipients for the new campaign
-      const newRecipients = originalRecipients.map((r) => ({
+    // 2. Insert selected recipients
+    await prisma.campaignRecipient.createMany({
+      data: selectedRecipients.map((r) => ({
         campaignId: campaign.id,
         contactId: r.contactId,
         status: 'PENDING' as const,
-      }));
-      await prisma.campaignRecipient.createMany({ data: newRecipients });
-    }
-
-    // 4. Fetch all attachments from original campaign
-    const originalAttachments = await prisma.attachment.findMany({
-      where: { campaignId: id },
+      })),
     });
 
+    // 3. Clone legacy attachments and persistent StoredFile records
+    const [originalAttachments, originalStoredFiles] = await Promise.all([
+      prisma.attachment.findMany({ where: { campaignId: id } }),
+      prisma.storedFile.findMany({ where: { campaignId: id } }),
+    ]);
+
     if (originalAttachments.length > 0) {
-      // 5. Bulk insert new attachments
-      const newAttachments = originalAttachments.map((a) => ({
-        filename: a.filename,
-        originalName: a.originalName,
-        mimeType: a.mimeType,
-        size: a.size,
-        path: a.path,
-        campaignId: campaign.id,
-      }));
-      await prisma.attachment.createMany({ data: newAttachments });
+      await prisma.attachment.createMany({
+        data: originalAttachments.map((a) => ({
+          filename: a.filename,
+          originalName: a.originalName,
+          mimeType: a.mimeType,
+          size: a.size,
+          path: a.path,
+          campaignId: campaign.id,
+        })),
+      });
     }
 
-    // 6. Start the new campaign via queue
-    await queueService.startCampaign(campaign.id);
+    if (originalStoredFiles.length > 0) {
+      const crypto = await import('crypto');
+      for (const f of originalStoredFiles) {
+        await prisma.storedFile.create({
+          data: {
+            userId,
+            campaignId: campaign.id,
+            originalName: f.originalName,
+            safeName: f.safeName,
+            mimeType: f.mimeType,
+            size: f.size,
+            deliveryMode: f.deliveryMode,
+            accessType: f.accessType,
+            downloadToken: crypto.randomBytes(24).toString('hex'),
+            expiresAt: f.expiresAt,
+            content: f.content ? new Uint8Array(f.content) : null,
+          },
+        });
+      }
+    }
 
-    // 7. Log activity
-    await this.logActivity(userId, 'RERUN', campaign.id);
-
+    void this.logActivity(userId, 'RERUN', campaign.id);
     return (await campaignRepository.findById(campaign.id)) || campaign;
   }
 

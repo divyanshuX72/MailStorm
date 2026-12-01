@@ -8,6 +8,7 @@ import { contactsApi } from '@/services/data.service';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useGroups } from '@/hooks/useGroups';
 import { Modal } from '@/components/ui/Modal';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import toast from 'react-hot-toast';
 import type { Contact } from '@/types';
 import { Plus, Search, Upload, Trash2, Edit, Users, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -20,6 +21,8 @@ export default function ContactsPage() {
   const [showForm, setShowForm] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [editingContact, setEditingContact] = useState<Contact | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ type: 'single'; contact: Contact } | { type: 'bulk'; ids: string[] } | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const debouncedSearch = useDebounce(search, 300);
 
@@ -56,12 +59,35 @@ export default function ContactsPage() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => contactsApi.delete(id),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['contacts'] }); queryClient.invalidateQueries({ queryKey: ['contact-groups'] }); toast.success('Deleted'); },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['contacts'] });
+      queryClient.invalidateQueries({ queryKey: ['contact-groups'] });
+      toast.success('Contact deleted');
+      setDeleteTarget(null);
+      setDeleteError(null);
+    },
+    onError: (err: any) => {
+      const msg = err.response?.data?.message || 'Contact could not be deleted. Try again.';
+      setDeleteError(msg);
+      toast.error(msg);
+    },
   });
 
   const bulkDeleteMutation = useMutation({
     mutationFn: (ids: string[]) => contactsApi.bulkDelete(ids),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['contacts'] }); queryClient.invalidateQueries({ queryKey: ['contact-groups'] }); setSelectedIds([]); toast.success('Deleted'); },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['contacts'] });
+      queryClient.invalidateQueries({ queryKey: ['contact-groups'] });
+      setSelectedIds([]);
+      toast.success('Contacts deleted');
+      setDeleteTarget(null);
+      setDeleteError(null);
+    },
+    onError: (err: any) => {
+      const msg = err.response?.data?.message || 'Contacts could not be deleted. Try again.';
+      setDeleteError(msg);
+      toast.error(msg);
+    },
   });
 
   const importMutation = useMutation({
@@ -125,7 +151,7 @@ export default function ContactsPage() {
           {groups?.map(g => <option key={g.name} value={g.name}>{g.name} ({g.count})</option>)}
         </select>
         {selectedIds.length > 0 && (
-          <button onClick={() => { if (confirm(`Delete ${selectedIds.length} contacts?`)) bulkDeleteMutation.mutate(selectedIds); }} className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[hsl(var(--destructive))] px-4 py-2.5 text-sm font-medium text-white"><Trash2 className="h-4 w-4" /> Delete ({selectedIds.length})</button>
+          <button type="button" onClick={() => { setDeleteError(null); setDeleteTarget({ type: 'bulk', ids: selectedIds }); }} className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[hsl(var(--destructive))] px-4 py-2.5 text-sm font-medium text-white"><Trash2 className="h-4 w-4" /> Delete ({selectedIds.length})</button>
         )}
       </div>
 
@@ -167,7 +193,7 @@ export default function ContactsPage() {
                   <button onClick={() => handleEdit(contact)} aria-label={`Edit ${contact.email}`} className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-[hsl(var(--secondary))]">
                     <Edit className="h-4 w-4 text-[hsl(var(--muted-foreground))]" />
                   </button>
-                  <button onClick={() => { if (confirm('Delete?')) deleteMutation.mutate(contact.id); }} aria-label={`Delete ${contact.email}`} className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-[hsl(var(--destructive)/0.1)]">
+                  <button type="button" onClick={() => { setDeleteError(null); setDeleteTarget({ type: 'single', contact }); }} aria-label={`Delete ${contact.email}`} className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-[hsl(var(--destructive)/0.1)]">
                     <Trash2 className="h-4 w-4 text-[hsl(var(--muted-foreground))]" />
                   </button>
                 </div>
@@ -214,7 +240,7 @@ export default function ContactsPage() {
                     <td className="px-4 py-3">
                       <div className="flex gap-1">
                         <button onClick={() => handleEdit(contact)} className="rounded-lg p-1.5 hover:bg-[hsl(var(--secondary))]"><Edit className="h-4 w-4 text-[hsl(var(--muted-foreground))]" /></button>
-                        <button onClick={() => { if (confirm('Delete?')) deleteMutation.mutate(contact.id); }} className="rounded-lg p-1.5 hover:bg-[hsl(var(--destructive)/0.1)]"><Trash2 className="h-4 w-4 text-[hsl(var(--muted-foreground))]" /></button>
+                        <button type="button" onClick={() => { setDeleteError(null); setDeleteTarget({ type: 'single', contact }); }} aria-label={`Delete ${contact.email}`} className="rounded-lg p-1.5 hover:bg-[hsl(var(--destructive)/0.1)]"><Trash2 className="h-4 w-4 text-[hsl(var(--muted-foreground))]" /></button>
                       </div>
                     </td>
                   </tr>
@@ -277,6 +303,27 @@ export default function ContactsPage() {
           </div>
         </form>
       </Modal>
+
+      {/* Delete Contact Confirmation */}
+      <ConfirmDialog
+        isOpen={!!deleteTarget}
+        onClose={() => { setDeleteTarget(null); setDeleteError(null); }}
+        onConfirm={() => {
+          if (!deleteTarget) return;
+          if (deleteTarget.type === 'single') deleteMutation.mutate(deleteTarget.contact.id);
+          else bulkDeleteMutation.mutate(deleteTarget.ids);
+        }}
+        title={deleteTarget?.type === 'bulk' ? `Delete ${deleteTarget.ids.length} contacts?` : 'Delete contact?'}
+        description={
+          deleteTarget?.type === 'bulk'
+            ? `This will permanently remove ${deleteTarget.ids.length} selected contact(s) from your address book.`
+            : <>This will permanently remove <strong className="text-[hsl(var(--foreground))]">{deleteTarget?.type === 'single' ? deleteTarget.contact.email : ''}</strong> from your contacts.</>
+        }
+        confirmLabel={deleteTarget?.type === 'bulk' ? 'Delete contacts' : 'Delete contact'}
+        variant="danger"
+        isLoading={deleteMutation.isPending || bulkDeleteMutation.isPending}
+        error={deleteError}
+      />
     </div>
   );
 }

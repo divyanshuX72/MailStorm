@@ -38,36 +38,43 @@ class CampaignController {
 
   async start(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      await campaignService.start(req.params.id as string, req.user!.userId);
-      sendSuccess(res, null, 'Campaign started');
+      const result = await campaignService.start(req.params.id as string, req.user!.userId);
+      sendSuccess(res, result, 'Campaign started');
+    } catch (error) { next(error); }
+  }
+
+  async tick(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await campaignService.tick(req.params.id as string, req.user!.userId);
+      sendSuccess(res, result, 'Batch processed');
     } catch (error) { next(error); }
   }
 
   async pause(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      await campaignService.pause(req.params.id as string, req.user!.userId);
-      sendSuccess(res, null, 'Campaign paused');
+      const result = await campaignService.pause(req.params.id as string, req.user!.userId);
+      sendSuccess(res, result, result.message || 'Campaign paused');
     } catch (error) { next(error); }
   }
 
   async resume(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      await campaignService.resume(req.params.id as string, req.user!.userId);
-      sendSuccess(res, null, 'Campaign resumed');
+      const result = await campaignService.resume(req.params.id as string, req.user!.userId);
+      sendSuccess(res, result, 'Campaign resumed');
     } catch (error) { next(error); }
   }
 
   async cancel(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      await campaignService.cancel(req.params.id as string, req.user!.userId);
-      sendSuccess(res, null, 'Campaign cancelled');
+      const result = await campaignService.cancel(req.params.id as string, req.user!.userId);
+      sendSuccess(res, result, 'Campaign cancelled');
     } catch (error) { next(error); }
   }
 
   async retryFailed(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      await campaignService.retryFailed(req.params.id as string, req.user!.userId);
-      sendSuccess(res, null, 'Retrying failed emails');
+      const result = await campaignService.retryFailed(req.params.id as string, req.user!.userId);
+      sendSuccess(res, result, 'Retrying failed emails');
     } catch (error) { next(error); }
   }
 
@@ -99,10 +106,19 @@ class CampaignController {
     } catch (error) { next(error); }
   }
 
+  async rerunPreview(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const preview = await campaignService.getRerunPreview(req.params.id as string, req.user!.userId);
+      sendSuccess(res, preview, 'Rerun preview retrieved');
+    } catch (error) { next(error); }
+  }
+
   async rerun(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const campaign = await campaignService.rerun(req.params.id as string, req.user!.userId);
-      sendSuccess(res, campaign, 'Campaign rerun successfully', 201);
+      const campaign = await campaignService.rerun(req.params.id as string, req.user!.userId, {
+        targetMode: req.body?.targetMode,
+      });
+      sendSuccess(res, campaign, 'Rerun draft created successfully', 201);
     } catch (error) { next(error); }
   }
 }

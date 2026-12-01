@@ -2,16 +2,17 @@
  * Campaigns Page — Campaign Management
  */
 
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { campaignsApi, smtpApi, templatesApi } from '@/services/data.service';
 import { useGroups } from '@/hooks/useGroups';
 import { Modal } from '@/components/ui/Modal';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FileManagerSection } from '@/components/ui/FileManagerSection';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
-import type { Campaign, SmtpAccount, StoredFileItem, Template } from '@/types';
+import type { Campaign, RerunPreview, SmtpAccount, StoredFileItem, Template } from '@/types';
 import {
   Plus, Send, Trash2, Play, Pause, StopCircle, Copy,
   Loader2, Search, ChevronLeft, ChevronRight, Eye, Edit,
@@ -37,6 +38,16 @@ export default function CampaignsPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingCampaign, setEditingCampaign] = useState<Campaign | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<StoredFileItem[]>([]);
+  const [pendingAction, setPendingAction] = useState<{ id: string; action: string } | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    type: 'delete' | 'cancel' | 'rerun';
+    campaign: Campaign;
+  } | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [rerunPreview, setRerunPreview] = useState<RerunPreview | null>(null);
+  const [rerunPreviewLoading, setRerunPreviewLoading] = useState(false);
+  const [rerunTargetMode, setRerunTargetMode] = useState<'UNSENT_AND_FAILED' | 'ALL'>('UNSENT_AND_FAILED');
+  const tickingIdsRef = useRef<Set<string>>(new Set());
 
   const [form, setForm] = useState({
     name: '', subject: '', smtpAccountId: '', templateId: '',
@@ -74,8 +85,47 @@ export default function CampaignsPage() {
       const res = await campaignsApi.getAll(params);
       return res.data.data;
     },
-    refetchInterval: 3000,
+    // Smart polling: only poll while at least one campaign is RUNNING or SCHEDULED
+    refetchInterval: (query) => {
+      const list = query.state.data?.data || [];
+      const hasActive = list.some((c: Campaign) => c.status === 'RUNNING' || c.status === 'SCHEDULED');
+      return hasActive ? 2000 : false;
+    },
   });
+
+  // Drive batch ticks for RUNNING campaigns so Vercel serverless completes reliably
+  const runningCampaignIds = (campaignsData?.data || [])
+    .filter((c: Campaign) => c.status === 'RUNNING')
+    .map((c: Campaign) => c.id)
+    .join(',');
+
+  useEffect(() => {
+    if (!runningCampaignIds) return;
+    const ids = runningCampaignIds.split(',').filter(Boolean);
+    let active = true;
+
+    const tickRunning = async () => {
+      for (const id of ids) {
+        if (!active || tickingIdsRef.current.has(id)) continue;
+        tickingIdsRef.current.add(id);
+        try {
+          await campaignsApi.tick(id);
+          queryClient.invalidateQueries({ queryKey: ['campaigns'] });
+        } catch {
+          // Will retry on next interval
+        } finally {
+          tickingIdsRef.current.delete(id);
+        }
+      }
+    };
+
+    void tickRunning();
+    const timer = setInterval(tickRunning, 2000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [runningCampaignIds, queryClient]);
 
   const { data: smtpAccounts } = useQuery({
     queryKey: ['smtp-accounts-select'],
@@ -103,7 +153,8 @@ export default function CampaignsPage() {
   });
 
   const actionMutation = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: string }) => {
+    mutationFn: ({ id, action, targetMode }: { id: string; action: string; targetMode?: 'UNSENT_AND_FAILED' | 'ALL' }) => {
+      setPendingAction({ id, action });
       switch (action) {
         case 'start': return campaignsApi.start(id);
         case 'pause': return campaignsApi.pause(id);
@@ -111,27 +162,62 @@ export default function CampaignsPage() {
         case 'cancel': return campaignsApi.cancel(id);
         case 'retry': return campaignsApi.retryFailed(id);
         case 'duplicate': return campaignsApi.duplicate(id);
-        case 'rerun': return campaignsApi.rerun(id);
+        case 'rerun': return campaignsApi.rerun(id, targetMode);
         case 'delete': return campaignsApi.delete(id);
         default: throw new Error('Unknown action');
       }
     },
-    onSuccess: (_, { action }) => {
+    onSuccess: (res, { action }) => {
+      setPendingAction(null);
+      setConfirmState(null);
+      setConfirmError(null);
       queryClient.invalidateQueries({ queryKey: ['campaigns'] });
+      const serverMsg = (res as any)?.data?.message;
       if (action === 'rerun') {
-        toast.success('Campaign duplicated successfully.');
+        toast.success('Rerun draft created. Review and click Start when ready.');
+      } else if (action === 'delete') {
+        toast.success('Campaign deleted');
       } else {
-        toast.success(`Campaign ${action === 'delete' ? 'deleted' : action + 'ed'}`);
+        toast.success(serverMsg || `Campaign ${action}ed`);
       }
     },
-    onError: (err: any) => toast.error(err.response?.data?.message || 'Action failed'),
+    onError: (err: any) => {
+      setPendingAction(null);
+      const msg = err.response?.data?.message || 'Action failed. Please try again.';
+      if (confirmState) setConfirmError(msg);
+      toast.error(msg);
+    },
   });
 
-  const handleAction = (id: string, action: string) => {
-    if (action === 'delete' && !confirm('Delete this campaign?')) return;
-    if (action === 'cancel' && !confirm('Cancel this campaign?')) return;
-    if (action === 'rerun' && !confirm('This will create a new campaign using the same template, subject, SMTP account, attachments, and contact list. Continue?')) return;
-    actionMutation.mutate({ id, action });
+  const openRerunDialog = async (campaign: Campaign) => {
+    setConfirmError(null);
+    setRerunPreview(null);
+    setRerunPreviewLoading(true);
+    setConfirmState({ type: 'rerun', campaign });
+    try {
+      const res = await campaignsApi.getRerunPreview(campaign.id);
+      const preview = res.data.data || null;
+      setRerunPreview(preview);
+      setRerunTargetMode(preview && preview.unsentAndFailedCount > 0 ? 'UNSENT_AND_FAILED' : 'ALL');
+    } catch (err: any) {
+      setConfirmError(err.response?.data?.message || 'Failed to load recipient breakdown');
+    } finally {
+      setRerunPreviewLoading(false);
+    }
+  };
+
+  const handleAction = (campaign: Campaign, action: string) => {
+    if (pendingAction?.id === campaign.id) return;
+    if (action === 'delete' || action === 'cancel') {
+      setConfirmError(null);
+      setConfirmState({ type: action, campaign });
+      return;
+    }
+    if (action === 'rerun') {
+      void openRerunDialog(campaign);
+      return;
+    }
+    actionMutation.mutate({ id: campaign.id, action });
   };
 
   const campaigns = campaignsData?.data || [];
@@ -173,9 +259,12 @@ export default function CampaignsPage() {
           {campaigns.map((campaign: Campaign, index: number) => {
             const statusInfo = STATUS_CONFIG[campaign.status] || STATUS_CONFIG.DRAFT;
             const StatusIcon = statusInfo.icon;
+            const processedCount = campaign.sent + campaign.failed;
+            const hasRemaining = processedCount < campaign.totalRecipients;
             const progress = campaign.totalRecipients > 0
-              ? Math.round((campaign.sent / campaign.totalRecipients) * 100)
+              ? Math.min(100, Math.round((processedCount / campaign.totalRecipients) * 100))
               : 0;
+            const isBusy = pendingAction?.id === campaign.id;
 
             return (
               <motion.div
@@ -231,34 +320,40 @@ export default function CampaignsPage() {
                 </div>
 
                 {/* Actions */}
-                <div className="mt-auto flex items-center gap-1.5 border-t border-[hsl(var(--border))] pt-3">
-                  <button onClick={() => navigate(`/campaigns/${campaign.id}`)} className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--secondary))]" title="View Details"><Eye className="h-4 w-4" /></button>
+                <div className="mt-auto flex flex-wrap items-center gap-1.5 border-t border-[hsl(var(--border))] pt-3">
+                  <button type="button" onClick={() => navigate(`/campaigns/${campaign.id}`)} className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--secondary))]" title="View Details"><Eye className="h-4 w-4" /></button>
                   {['DRAFT', 'SCHEDULED'].includes(campaign.status) && (
-                    <button onClick={() => handleEditCampaign(campaign)} className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--secondary))]" title="Edit Campaign"><Edit className="h-4 w-4" /></button>
-                  )}
-                  
-                  {campaign.status === 'DRAFT' && (
-                    <button onClick={() => handleAction(campaign.id, 'start')} className="rounded-lg p-1.5 text-[hsl(var(--success))] hover:bg-[hsl(var(--success)/0.1)]" title="Start"><Play className="h-4 w-4" /></button>
-                  )}
-                  {campaign.status === 'RUNNING' && (
-                    <button onClick={() => handleAction(campaign.id, 'pause')} className="rounded-lg p-1.5 text-[hsl(var(--warning))] hover:bg-[hsl(var(--warning)/0.1)]" title="Pause"><Pause className="h-4 w-4" /></button>
-                  )}
-                  {campaign.status === 'PAUSED' && (
-                    <button onClick={() => handleAction(campaign.id, 'resume')} className="rounded-lg p-1.5 text-[hsl(var(--success))] hover:bg-[hsl(var(--success)/0.1)]" title="Resume"><Play className="h-4 w-4" /></button>
-                  )}
-                  {['RUNNING', 'PAUSED'].includes(campaign.status) && (
-                    <button onClick={() => handleAction(campaign.id, 'cancel')} className="rounded-lg p-1.5 text-[hsl(var(--destructive))] hover:bg-[hsl(var(--destructive)/0.1)]" title="Cancel"><StopCircle className="h-4 w-4" /></button>
-                  )}
-                  {['COMPLETED', 'FAILED'].includes(campaign.status) && campaign.failed > 0 && (
-                    <button onClick={() => handleAction(campaign.id, 'retry')} className="rounded-lg p-1.5 text-[hsl(var(--warning))] hover:bg-[hsl(var(--warning)/0.1)]" title="Retry Failed"><RotateCcw className="h-4 w-4" /></button>
-                  )}
-                  {['COMPLETED', 'FAILED', 'CANCELLED'].includes(campaign.status) && (
-                    <button onClick={() => handleAction(campaign.id, 'rerun')} className="rounded-lg p-1.5 text-[hsl(var(--success))] hover:bg-[hsl(var(--success)/0.1)]" title="Run Again"><RefreshCw className="h-4 w-4" /></button>
+                    <button type="button" onClick={() => handleEditCampaign(campaign)} disabled={isBusy} className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--secondary))] disabled:opacity-40" title="Edit Campaign"><Edit className="h-4 w-4" /></button>
                   )}
 
-                  <button onClick={() => handleAction(campaign.id, 'duplicate')} className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--secondary))]" title="Duplicate"><Copy className="h-4 w-4" /></button>
+                  {campaign.status === 'DRAFT' && campaign.totalRecipients > 0 && (
+                    <button type="button" onClick={() => handleAction(campaign, 'start')} disabled={isBusy} className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-[hsl(var(--success))] hover:bg-[hsl(var(--success)/0.1)] disabled:opacity-40" title="Start">
+                      {isBusy && pendingAction?.action === 'start' ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Starting…</> : <Play className="h-4 w-4" />}
+                    </button>
+                  )}
+                  {campaign.status === 'RUNNING' && hasRemaining && (
+                    <button type="button" onClick={() => handleAction(campaign, 'pause')} disabled={isBusy} className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-[hsl(var(--warning))] hover:bg-[hsl(var(--warning)/0.1)] disabled:opacity-40" title="Pause">
+                      {isBusy && pendingAction?.action === 'pause' ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Pausing…</> : <Pause className="h-4 w-4" />}
+                    </button>
+                  )}
+                  {campaign.status === 'PAUSED' && hasRemaining && (
+                    <button type="button" onClick={() => handleAction(campaign, 'resume')} disabled={isBusy} className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-[hsl(var(--success))] hover:bg-[hsl(var(--success)/0.1)] disabled:opacity-40" title="Resume">
+                      {isBusy && pendingAction?.action === 'resume' ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Resuming…</> : <Play className="h-4 w-4" />}
+                    </button>
+                  )}
+                  {['RUNNING', 'PAUSED'].includes(campaign.status) && hasRemaining && (
+                    <button type="button" onClick={() => handleAction(campaign, 'cancel')} disabled={isBusy} className="rounded-lg p-1.5 text-[hsl(var(--destructive))] hover:bg-[hsl(var(--destructive)/0.1)] disabled:opacity-40" title="Cancel"><StopCircle className="h-4 w-4" /></button>
+                  )}
+                  {['COMPLETED', 'FAILED'].includes(campaign.status) && campaign.failed > 0 && (
+                    <button type="button" onClick={() => handleAction(campaign, 'retry')} disabled={isBusy} className="rounded-lg p-1.5 text-[hsl(var(--warning))] hover:bg-[hsl(var(--warning)/0.1)] disabled:opacity-40" title="Retry Failed"><RotateCcw className="h-4 w-4" /></button>
+                  )}
+                  {['COMPLETED', 'FAILED', 'CANCELLED'].includes(campaign.status) && (
+                    <button type="button" onClick={() => handleAction(campaign, 'rerun')} disabled={isBusy} className="rounded-lg p-1.5 text-[hsl(var(--success))] hover:bg-[hsl(var(--success)/0.1)] disabled:opacity-40" title="Create Rerun"><RefreshCw className="h-4 w-4" /></button>
+                  )}
+
+                  <button type="button" onClick={() => handleAction(campaign, 'duplicate')} disabled={isBusy} className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--secondary))] disabled:opacity-40" title="Duplicate"><Copy className="h-4 w-4" /></button>
                   {['DRAFT', 'CANCELLED', 'COMPLETED', 'FAILED'].includes(campaign.status) && (
-                    <button onClick={() => handleAction(campaign.id, 'delete')} className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--destructive)/0.1)]" title="Delete"><Trash2 className="h-4 w-4" /></button>
+                    <button type="button" onClick={() => handleAction(campaign, 'delete')} disabled={isBusy} className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--destructive)/0.1)] hover:text-[hsl(var(--destructive))] disabled:opacity-40" title="Delete"><Trash2 className="h-4 w-4" /></button>
                   )}
                 </div>
               </motion.div>
@@ -332,6 +427,120 @@ export default function CampaignsPage() {
           </div>
         </form>
       </Modal>
+
+      {/* Delete / Cancel / Rerun Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={!!confirmState}
+        onClose={() => { setConfirmState(null); setConfirmError(null); setRerunPreview(null); }}
+        onConfirm={() => {
+          if (!confirmState) return;
+          if (confirmState.type === 'rerun') {
+            actionMutation.mutate({ id: confirmState.campaign.id, action: 'rerun', targetMode: rerunTargetMode });
+          } else {
+            actionMutation.mutate({ id: confirmState.campaign.id, action: confirmState.type });
+          }
+        }}
+        title={
+          confirmState?.type === 'delete'
+            ? 'Delete campaign?'
+            : confirmState?.type === 'cancel'
+              ? 'Cancel campaign?'
+              : 'Create campaign rerun?'
+        }
+        description={
+          confirmState?.type === 'delete' ? (
+            <>
+              This will permanently delete <strong className="text-[hsl(var(--foreground))]">{confirmState.campaign.name}</strong> and its recipient history.
+            </>
+          ) : confirmState?.type === 'cancel' ? (
+            <>
+              Stop sending <strong className="text-[hsl(var(--foreground))]">{confirmState.campaign.name}</strong>? Emails already sent will remain recorded, and pending recipients will be cancelled.
+            </>
+          ) : (
+            <>
+              Create a new <strong className="text-[hsl(var(--foreground))]">Draft</strong> rerun from{' '}
+              <strong className="text-[hsl(var(--foreground))]">{confirmState?.campaign.name}</strong>. Creating a rerun will{' '}
+              <strong className="text-[hsl(var(--foreground))]">not</strong> send emails automatically — you can review and start it manually.
+            </>
+          )
+        }
+        confirmLabel={
+          confirmState?.type === 'delete'
+            ? 'Delete campaign'
+            : confirmState?.type === 'cancel'
+              ? 'Cancel campaign'
+              : 'Create rerun'
+        }
+        variant={confirmState?.type === 'rerun' ? 'primary' : 'danger'}
+        isLoading={actionMutation.isPending}
+        confirmDisabled={
+          confirmState?.type === 'rerun' &&
+          (rerunPreviewLoading ||
+            (rerunTargetMode === 'UNSENT_AND_FAILED' && (rerunPreview?.unsentAndFailedCount ?? 0) === 0))
+        }
+        error={confirmError}
+      >
+        {confirmState?.type === 'rerun' && (
+          <div className="space-y-3 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--secondary)/0.4)] p-3 text-xs">
+            {rerunPreviewLoading ? (
+              <div className="flex items-center gap-2 text-[hsl(var(--muted-foreground))]">
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading recipient breakdown...
+              </div>
+            ) : rerunPreview ? (
+              <>
+                <div className="space-y-1">
+                  <p className="text-[hsl(var(--muted-foreground))]">
+                    New campaign name: <strong className="text-[hsl(var(--foreground))]">{rerunPreview.suggestedName}</strong>
+                  </p>
+                  <p className="text-[hsl(var(--muted-foreground))]">
+                    Source recipients: <strong className="text-[hsl(var(--foreground))]">{rerunPreview.sentCount}</strong> sent ·{' '}
+                    <strong className="text-[hsl(var(--foreground))]">{rerunPreview.failedCount}</strong> failed ·{' '}
+                    <strong className="text-[hsl(var(--foreground))]">{rerunPreview.pendingCount}</strong> pending
+                  </p>
+                </div>
+
+                <div className="space-y-2 pt-1">
+                  <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-2.5">
+                    <input
+                      type="radio"
+                      name="rerun-target"
+                      checked={rerunTargetMode === 'UNSENT_AND_FAILED'}
+                      onChange={() => setRerunTargetMode('UNSENT_AND_FAILED')}
+                      className="mt-0.5"
+                    />
+                    <div>
+                      <p className="font-medium text-[hsl(var(--foreground))]">
+                        Exclude already-sent recipients ({rerunPreview.unsentAndFailedCount} targeted)
+                      </p>
+                      <p className="text-[hsl(var(--muted-foreground))]">
+                        Targets only failed and pending recipients so no one receives a duplicate email.
+                      </p>
+                    </div>
+                  </label>
+
+                  <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-2.5">
+                    <input
+                      type="radio"
+                      name="rerun-target"
+                      checked={rerunTargetMode === 'ALL'}
+                      onChange={() => setRerunTargetMode('ALL')}
+                      className="mt-0.5"
+                    />
+                    <div>
+                      <p className="font-medium text-[hsl(var(--foreground))]">
+                        Include all recipients ({rerunPreview.totalRecipients} targeted)
+                      </p>
+                      <p className="text-[hsl(var(--warning))]">
+                        Previously sent recipients ({rerunPreview.sentCount}) will receive this email again when started.
+                      </p>
+                    </div>
+                  </label>
+                </div>
+              </>
+            ) : null}
+          </div>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

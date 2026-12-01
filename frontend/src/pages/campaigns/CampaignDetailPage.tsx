@@ -7,7 +7,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { campaignsApi } from '@/services/data.service';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import {
   ArrowLeft, Play, Pause, StopCircle, RotateCcw,
   Send, Users, CheckCircle2, XCircle, AlertTriangle,
@@ -22,19 +23,51 @@ export default function CampaignDetailPage() {
   const queryClient = useQueryClient();
   const [recipientPage, setRecipientPage] = useState(1);
   const [recipientFilter, setRecipientFilter] = useState('');
+  const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const tickingRef = useRef(false);
 
   const { data: campaign, isLoading } = useQuery({
     queryKey: ['campaign', id],
     queryFn: async () => { const res = await campaignsApi.getById(id!); return res.data.data; },
     enabled: !!id,
+    refetchInterval: (query) => (query.state.data?.status === 'RUNNING' ? 2000 : false),
   });
 
   const { data: progressData } = useQuery({
     queryKey: ['campaign-progress', id],
     queryFn: async () => { const res = await campaignsApi.getProgress(id!); return res.data.data; },
     enabled: !!id && campaign?.status === 'RUNNING',
-    refetchInterval: campaign?.status === 'RUNNING' ? 3000 : false,
+    refetchInterval: campaign?.status === 'RUNNING' ? 2000 : false,
   });
+
+  // Drive batch processing while RUNNING (for Vercel serverless & live updates)
+  useEffect(() => {
+    if (!id || campaign?.status !== 'RUNNING') return;
+    let active = true;
+
+    const runTick = async () => {
+      if (!active || tickingRef.current) return;
+      tickingRef.current = true;
+      try {
+        await campaignsApi.tick(id);
+        queryClient.invalidateQueries({ queryKey: ['campaign', id] });
+        queryClient.invalidateQueries({ queryKey: ['campaign-progress', id] });
+        queryClient.invalidateQueries({ queryKey: ['campaign-recipients', id] });
+      } catch {
+        // Handled on next poll
+      } finally {
+        tickingRef.current = false;
+      }
+    };
+
+    void runTick();
+    const timer = setInterval(runTick, 2000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [id, campaign?.status, queryClient]);
 
   const { data: recipientsData } = useQuery({
     queryKey: ['campaign-recipients', id, recipientPage, recipientFilter],
@@ -58,13 +91,23 @@ export default function CampaignDetailPage() {
         default: throw new Error('Unknown');
       }
     },
-    onSuccess: (_, action) => {
+    onSuccess: (res, action) => {
       queryClient.invalidateQueries({ queryKey: ['campaign', id] });
       queryClient.invalidateQueries({ queryKey: ['campaign-progress', id] });
       queryClient.invalidateQueries({ queryKey: ['campaign-recipients', id] });
-      toast.success(`Campaign ${action}ed`);
+      queryClient.invalidateQueries({ queryKey: ['campaigns'] });
+      if (action === 'cancel') {
+        setShowCancelConfirm(false);
+        setCancelError(null);
+      }
+      const serverMsg = (res as any)?.data?.message;
+      toast.success(serverMsg || `Campaign ${action}ed`);
     },
-    onError: (err: any) => toast.error(err.response?.data?.message || 'Failed'),
+    onError: (err: any, action) => {
+      const msg = err.response?.data?.message || 'Action failed';
+      if (action === 'cancel') setCancelError(msg);
+      toast.error(msg);
+    },
   });
 
   if (isLoading) {
@@ -86,8 +129,12 @@ export default function CampaignDetailPage() {
     );
   }
 
+  const effectiveSent = progressData?.sent ?? campaign.sent;
+  const effectiveFailed = progressData?.failed ?? campaign.failed;
+  const effectiveStatus = progressData?.status ?? campaign.status;
+  const hasRemaining = effectiveSent + effectiveFailed < campaign.totalRecipients;
   const progress = campaign.totalRecipients > 0
-    ? Math.round(((progressData?.sent ?? campaign.sent) / campaign.totalRecipients) * 100)
+    ? Math.min(100, Math.round(((effectiveSent + effectiveFailed) / campaign.totalRecipients) * 100))
     : 0;
 
   const recipients = recipientsData?.data || [];
@@ -105,19 +152,19 @@ export default function CampaignDetailPage() {
           <p className="text-sm text-[hsl(var(--muted-foreground))]">{campaign.subject}</p>
         </div>
         <div className="flex gap-2">
-          {campaign.status === 'DRAFT' && (
+          {effectiveStatus === 'DRAFT' && (
             <button onClick={() => actionMutation.mutate('start')} disabled={actionMutation.isPending} className="flex items-center gap-2 rounded-xl bg-[hsl(var(--success))] px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50">
               {actionMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Play className="h-4 w-4" /> Start Campaign</>}
             </button>
           )}
-          {campaign.status === 'RUNNING' && (
-            <button onClick={() => actionMutation.mutate('pause')} className="flex items-center gap-2 rounded-xl bg-[hsl(var(--warning))] px-4 py-2 text-sm font-medium text-white hover:opacity-90"><Pause className="h-4 w-4" /> Pause</button>
+          {effectiveStatus === 'RUNNING' && hasRemaining && (
+            <button onClick={() => actionMutation.mutate('pause')} disabled={actionMutation.isPending} className="flex items-center gap-2 rounded-xl bg-[hsl(var(--warning))] px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"><Pause className="h-4 w-4" /> Pause</button>
           )}
-          {campaign.status === 'PAUSED' && (
-            <button onClick={() => actionMutation.mutate('resume')} className="flex items-center gap-2 rounded-xl bg-[hsl(var(--success))] px-4 py-2 text-sm font-medium text-white hover:opacity-90"><Play className="h-4 w-4" /> Resume</button>
+          {effectiveStatus === 'PAUSED' && hasRemaining && (
+            <button onClick={() => actionMutation.mutate('resume')} disabled={actionMutation.isPending} className="flex items-center gap-2 rounded-xl bg-[hsl(var(--success))] px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"><Play className="h-4 w-4" /> Resume</button>
           )}
-          {['RUNNING', 'PAUSED'].includes(campaign.status) && (
-            <button onClick={() => { if (confirm('Cancel?')) actionMutation.mutate('cancel'); }} className="flex items-center gap-2 rounded-xl bg-[hsl(var(--destructive))] px-4 py-2 text-sm font-medium text-white hover:opacity-90"><StopCircle className="h-4 w-4" /> Cancel</button>
+          {['RUNNING', 'PAUSED'].includes(effectiveStatus) && hasRemaining && (
+            <button type="button" onClick={() => { setCancelError(null); setShowCancelConfirm(true); }} disabled={actionMutation.isPending} className="flex items-center gap-2 rounded-xl bg-[hsl(var(--destructive))] px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"><StopCircle className="h-4 w-4" /> Cancel</button>
           )}
           {campaign.failed > 0 && ['COMPLETED', 'FAILED'].includes(campaign.status) && (
             <button onClick={() => actionMutation.mutate('retry')} className="flex items-center gap-2 rounded-xl border border-[hsl(var(--border))] px-4 py-2 text-sm font-medium hover:bg-[hsl(var(--secondary))]"><RotateCcw className="h-4 w-4" /> Retry Failed</button>
@@ -293,6 +340,21 @@ export default function CampaignDetailPage() {
           </div>
         )}
       </motion.div>
+      <ConfirmDialog
+        isOpen={showCancelConfirm}
+        onClose={() => { setShowCancelConfirm(false); setCancelError(null); }}
+        onConfirm={() => actionMutation.mutate('cancel')}
+        title="Cancel campaign?"
+        description={
+          <>
+            Stop sending <strong className="text-[hsl(var(--foreground))]">{campaign.name}</strong>? Emails already delivered will keep their status, and remaining unsent recipients will be cancelled.
+          </>
+        }
+        confirmLabel="Cancel campaign"
+        variant="danger"
+        isLoading={actionMutation.isPending}
+        error={cancelError}
+      />
     </div>
   );
 }

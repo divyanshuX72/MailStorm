@@ -93,6 +93,9 @@ export interface Campaign {
   delayMs: number;
   retryAttempts: number;
   contactGroup?: string;
+  parentCampaignId?: string | null;
+  rerunNumber?: number;
+  parentCampaign?: { id: string; name: string } | null;
   userId: string;
   smtpAccountId: string;
   templateId: string;
@@ -122,8 +125,22 @@ export interface CampaignProgress {
   total: number;
   sent: number;
   failed: number;
+  pending?: number;
+  sending?: number;
   percentage: number;
   isActive: boolean;
+}
+
+export interface RerunPreview {
+  sourceCampaignId: string;
+  sourceCampaignName: string;
+  suggestedName: string;
+  rerunNumber: number;
+  totalRecipients: number;
+  sentCount: number;
+  failedCount: number;
+  pendingCount: number;
+  unsentAndFailedCount: number;
 }
 
 export interface NotificationItem {

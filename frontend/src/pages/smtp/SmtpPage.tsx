@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { smtpApi } from '@/services/data.service';
 import { Modal } from '@/components/ui/Modal';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import type { SmtpAccount } from '@/types';
@@ -59,6 +60,8 @@ export default function SmtpPage() {
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SmtpAccount | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testEmail, setTestEmail] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -141,9 +144,15 @@ export default function SmtpPage() {
     mutationFn: (id: string) => smtpApi.delete(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['smtp-accounts'] });
-      toast.success('Deleted');
+      toast.success('SMTP account deleted');
+      setDeleteTarget(null);
+      setDeleteError(null);
     },
-    onError: (error: any) => toast.error(error.response?.data?.message || 'Failed to delete SMTP account'),
+    onError: (error: any) => {
+      const msg = error.response?.data?.message || 'Failed to delete SMTP account';
+      setDeleteError(msg);
+      toast.error(msg);
+    },
   });
 
   const toggleMutation = useMutation({
@@ -414,10 +423,12 @@ export default function SmtpPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    if (confirm('Delete this SMTP account?')) deleteMutation.mutate(smtp.id);
+                    setDeleteError(null);
+                    setDeleteTarget(smtp);
                   }}
                   className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] transition-colors hover:bg-[hsl(var(--destructive)/0.1)] hover:text-[hsl(var(--destructive))]"
                   title="Delete"
+                  aria-label={`Delete ${smtp.name}`}
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -745,6 +756,23 @@ export default function SmtpPage() {
           </button>
         </div>
       </Modal>
+
+      {/* Delete SMTP Confirmation */}
+      <ConfirmDialog
+        isOpen={!!deleteTarget}
+        onClose={() => { setDeleteTarget(null); setDeleteError(null); }}
+        onConfirm={() => { if (deleteTarget) deleteMutation.mutate(deleteTarget.id); }}
+        title="Delete SMTP account?"
+        description={
+          <>
+            Remove <strong className="text-[hsl(var(--foreground))]">{deleteTarget?.name}</strong> ({deleteTarget?.fromEmail})? Accounts linked to existing campaigns cannot be deleted until those campaigns are removed.
+          </>
+        }
+        confirmLabel="Delete account"
+        variant="danger"
+        isLoading={deleteMutation.isPending}
+        error={deleteError}
+      />
     </div>
   );
 }

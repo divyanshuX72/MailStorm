@@ -20,10 +20,12 @@ router.post('/', validateBody(createCampaignSchema), campaignController.create);
 router.put('/:id', validateBody(updateCampaignSchema), campaignController.update);
 router.delete('/:id', campaignController.delete);
 router.post('/:id/duplicate', campaignController.duplicate);
-router.post('/:id/rerun', emailLimiter, campaignController.rerun);
+router.get('/:id/rerun-preview', campaignController.rerunPreview);
+router.post('/:id/rerun', campaignController.rerun);
 
 // Campaign actions
 router.post('/:id/start', emailLimiter, campaignController.start);
+router.post('/:id/tick', campaignController.tick);
 router.post('/:id/pause', campaignController.pause);
 router.post('/:id/resume', campaignController.resume);
 router.post('/:id/cancel', campaignController.cancel);

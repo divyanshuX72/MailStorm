@@ -15,6 +15,7 @@ const envSchema = z.object({
   APP_NAME: z.string().default('Email Campaign Manager'),
   APP_URL: z.string().url().default('http://localhost:5173'),
   API_URL: z.string().url().default('http://localhost:5000'),
+  PUBLIC_APP_URL: z.string().url().optional(),
 
   // Database
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),

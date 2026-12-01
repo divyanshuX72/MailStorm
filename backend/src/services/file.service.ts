@@ -54,14 +54,38 @@ export function sanitizeFilename(rawName: string): string {
   return cleaned.slice(0, 180) || 'file';
 }
 
-export function getPublicBaseUrl(reqOrigin?: string): string {
-  if (process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL}`;
+const DEFAULT_PRODUCTION_PUBLIC_URL = 'https://mailstorm.techdwar.com';
+
+export function getPublicBaseUrl(): string {
+  const isProd = env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+  const rawUrl = isProd
+    ? (env.PUBLIC_APP_URL || DEFAULT_PRODUCTION_PUBLIC_URL)
+    : (env.PUBLIC_APP_URL || env.API_URL);
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new AppError(`Invalid PUBLIC_APP_URL configuration: "${rawUrl}"`, 500);
   }
-  if (reqOrigin && /^https?:\/\//.test(reqOrigin)) {
-    return reqOrigin.replace(/\/$/, '');
+
+  if (isProd) {
+    if (parsed.protocol !== 'https:') {
+      throw new AppError('PUBLIC_APP_URL must use https:// in production', 500);
+    }
+    if (
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      (parsed.hostname.endsWith('.vercel.app') && parsed.hostname.includes('-divyanshux72s-projects'))
+    ) {
+      throw new AppError(
+        `PUBLIC_APP_URL (${parsed.origin}) must be the stable production domain, not localhost or a preview deployment URL`,
+        500
+      );
+    }
   }
-  return env.API_URL.replace(/\/$/, '');
+
+  return parsed.origin;
 }
 
 class FileService {

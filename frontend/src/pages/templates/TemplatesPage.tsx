@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { templatesApi } from '@/services/data.service';
 import { Modal } from '@/components/ui/Modal';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FileManagerSection } from '@/components/ui/FileManagerSection';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -17,6 +18,8 @@ export default function TemplatesPage() {
   const [showForm, setShowForm] = useState(false);
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
   const [editingTemplate, setEditingTemplate] = useState<Template | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Template | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<StoredFileItem[]>([]);
   const [form, setForm] = useState({ name: '', subject: '', htmlContent: '', textContent: '', type: 'HTML' as 'HTML' | 'PLAIN' });
 
@@ -33,7 +36,17 @@ export default function TemplatesPage() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => templatesApi.delete(id),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['templates'] }); toast.success('Deleted'); },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['templates'] });
+      toast.success('Template deleted');
+      setDeleteTarget(null);
+      setDeleteError(null);
+    },
+    onError: (err: any) => {
+      const msg = err.response?.data?.message || 'Template could not be deleted. Try again.';
+      setDeleteError(msg);
+      toast.error(msg);
+    },
   });
 
   const resetForm = () => {
@@ -92,7 +105,7 @@ export default function TemplatesPage() {
               <div className="mt-auto flex items-center gap-1.5 border-t border-[hsl(var(--border))] pt-3">
                 <button onClick={() => handleEdit(template)} className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--secondary))]" title="Edit"><Edit className="h-4 w-4" /></button>
                 <button onClick={() => setPreviewHtml(template.htmlContent || template.textContent || '')} className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--secondary))]" title="Preview"><Eye className="h-4 w-4" /></button>
-                <button onClick={() => { if (confirm('Delete?')) deleteMutation.mutate(template.id); }} className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--destructive)/0.1)]" title="Delete"><Trash2 className="h-4 w-4" /></button>
+                <button type="button" onClick={() => { setDeleteError(null); setDeleteTarget(template); }} className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--destructive)/0.1)] hover:text-[hsl(var(--destructive))]" title="Delete" aria-label={`Delete ${template.name}`}><Trash2 className="h-4 w-4" /></button>
               </div>
             </motion.div>
           ))}
@@ -151,6 +164,23 @@ export default function TemplatesPage() {
       <Modal isOpen={previewHtml !== null} onClose={() => setPreviewHtml(null)} title="Template Preview" maxWidth="max-w-3xl">
         <div className="rounded-xl border border-gray-200 bg-white p-6 text-black" dangerouslySetInnerHTML={{ __html: previewHtml || '' }} />
       </Modal>
+
+      {/* Delete Template Confirmation */}
+      <ConfirmDialog
+        isOpen={!!deleteTarget}
+        onClose={() => { setDeleteTarget(null); setDeleteError(null); }}
+        onConfirm={() => { if (deleteTarget) deleteMutation.mutate(deleteTarget.id); }}
+        title="Delete template?"
+        description={
+          <>
+            This will permanently delete <strong className="text-[hsl(var(--foreground))]">{deleteTarget?.name}</strong>. Campaigns already created from it will remain, but you cannot use this template for future campaigns.
+          </>
+        }
+        confirmLabel="Delete template"
+        variant="danger"
+        isLoading={deleteMutation.isPending}
+        error={deleteError}
+      />
     </div>
   );
 }

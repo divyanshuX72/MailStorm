@@ -3,7 +3,7 @@
  */
 
 import api from './api';
-import type { ApiResponse, SmtpAccount, Contact, Template, Campaign, CampaignProgress, DashboardStats, PaginatedResponse, ContactImportResult, CampaignRecipient, ActivityLog, NotificationItem, StoredFileItem, FileDeliveryMode, FileAccessType } from '@/types';
+import type { ApiResponse, SmtpAccount, Contact, Template, Campaign, CampaignProgress, DashboardStats, PaginatedResponse, ContactImportResult, CampaignRecipient, ActivityLog, NotificationItem, StoredFileItem, FileDeliveryMode, FileAccessType, RerunPreview } from '@/types';
 
 // ============================================
 // SMTP API
@@ -65,12 +65,15 @@ export const campaignsApi = {
   update: (id: string, data: any) => api.put<ApiResponse<Campaign>>(`/campaigns/${id}`, data),
   delete: (id: string) => api.delete<ApiResponse>(`/campaigns/${id}`),
   duplicate: (id: string) => api.post<ApiResponse<Campaign>>(`/campaigns/${id}/duplicate`),
-  rerun: (id: string) => api.post<ApiResponse<Campaign>>(`/campaigns/${id}/rerun`),
-  start: (id: string) => api.post<ApiResponse>(`/campaigns/${id}/start`),
-  pause: (id: string) => api.post<ApiResponse>(`/campaigns/${id}/pause`),
-  resume: (id: string) => api.post<ApiResponse>(`/campaigns/${id}/resume`),
-  cancel: (id: string) => api.post<ApiResponse>(`/campaigns/${id}/cancel`),
-  retryFailed: (id: string) => api.post<ApiResponse>(`/campaigns/${id}/retry`),
+  getRerunPreview: (id: string) => api.get<ApiResponse<RerunPreview>>(`/campaigns/${id}/rerun-preview`),
+  rerun: (id: string, targetMode?: 'UNSENT_AND_FAILED' | 'ALL') =>
+    api.post<ApiResponse<Campaign>>(`/campaigns/${id}/rerun`, { targetMode }),
+  start: (id: string) => api.post<ApiResponse<CampaignProgress>>(`/campaigns/${id}/start`),
+  tick: (id: string) => api.post<ApiResponse<CampaignProgress>>(`/campaigns/${id}/tick`),
+  pause: (id: string) => api.post<ApiResponse<CampaignProgress & { message?: string }>>(`/campaigns/${id}/pause`),
+  resume: (id: string) => api.post<ApiResponse<CampaignProgress>>(`/campaigns/${id}/resume`),
+  cancel: (id: string) => api.post<ApiResponse<CampaignProgress>>(`/campaigns/${id}/cancel`),
+  retryFailed: (id: string) => api.post<ApiResponse<CampaignProgress>>(`/campaigns/${id}/retry`),
   getProgress: (id: string) => api.get<ApiResponse<CampaignProgress>>(`/campaigns/${id}/progress`),
   getRecipients: (id: string, params?: Record<string, string>) => api.get<ApiResponse<PaginatedResponse<CampaignRecipient>>>(`/campaigns/${id}/recipients`, { params }),
 };

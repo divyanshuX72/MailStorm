@@ -1,17 +1,16 @@
 /**
- * Queue Service — Campaign Email Queue
- * In-memory queue with concurrency control and rate limiting
+ * Queue Service — Campaign Email Queue & Atomic State Machine
+ * Safe against pause/completion races, duplicate sends, and Vercel serverless execution
  */
 
 import { emailService, EmailAttachmentInput } from './email.service';
 import { notificationService } from './notification.service';
 import { getPublicBaseUrl, MAX_TOTAL_EMAIL_ATTACHMENT_BYTES } from './file.service';
 import { campaignRepository } from '../repositories/campaign.repository';
-import { smtpRepository } from '../repositories/smtp.repository';
-import { delay } from '../utils/helpers';
+import { delay, AppError } from '../utils/helpers';
 import logger from '../utils/logger';
 import prisma from '../config/database';
-import { Campaign, SmtpAccount, Template, Contact, CampaignRecipient, StoredFile } from '@prisma/client';
+import { Campaign, SmtpAccount, Template, StoredFile } from '@prisma/client';
 
 interface QueuedCampaign {
   campaignId: string;
@@ -23,149 +22,281 @@ class QueueService {
   private activeCampaigns: Map<string, QueuedCampaign> = new Map();
 
   /**
-   * Start processing a campaign
+   * Start or resume a campaign atomically
    */
-  async startCampaign(campaignId: string): Promise<void> {
-    // Get campaign with relations
+  async startCampaign(campaignId: string) {
+    const stats = await campaignRepository.updateCampaignStats(campaignId);
+    if (stats.isFinished) {
+      throw new AppError('Campaign has already finished all recipients', 400);
+    }
+
     const campaign = await prisma.campaign.findUnique({
       where: { id: campaignId },
       include: {
         smtpAccount: true,
-        template: {
-          include: { storedFiles: true },
-        },
+        template: { include: { storedFiles: true } },
         attachments: true,
         storedFiles: true,
       },
     });
 
     if (!campaign) {
-      throw new Error('Campaign not found');
+      throw new AppError('Campaign not found', 404);
     }
 
-    if (campaign.status !== 'DRAFT' && campaign.status !== 'SCHEDULED' && campaign.status !== 'PAUSED') {
-      throw new Error(`Campaign cannot be started from status: ${campaign.status}`);
+    if (!['DRAFT', 'SCHEDULED', 'PAUSED'].includes(campaign.status)) {
+      if (campaign.status === 'RUNNING') {
+        return { ...stats, status: 'RUNNING' };
+      }
+      throw new AppError(`Campaign cannot be started from status: ${campaign.status}`, 400);
     }
 
-    // Register campaign in queue
+    // Atomic transition to RUNNING
+    const updated = await prisma.campaign.updateMany({
+      where: {
+        id: campaignId,
+        status: { in: ['DRAFT', 'SCHEDULED', 'PAUSED'] },
+      },
+      data: {
+        status: 'RUNNING',
+        startedAt: campaign.startedAt || new Date(),
+      },
+    });
+
+    if (updated.count === 0) {
+      return campaignRepository.updateCampaignStats(campaignId);
+    }
+
     this.activeCampaigns.set(campaignId, {
       campaignId,
       isPaused: false,
       isCancelled: false,
     });
 
-    // Update campaign status
-    await campaignRepository.update(campaignId, {
-      status: 'RUNNING',
-      startedAt: campaign.startedAt || new Date(),
-    });
+    // On long-running Node servers, process in background; on Vercel serverless, frontend ticks drive batches
+    if (!process.env.VERCEL) {
+      this.processCampaign(campaign as any).catch((error) => {
+        logger.error(`Campaign processing error: ${campaignId}`, { error: error.message });
+      });
+    }
 
-    // Process in background
-    this.processCampaign(campaign as any).catch((error) => {
-      logger.error(`Campaign processing error: ${campaignId}`, { error: error.message });
-    });
+    return { ...stats, status: 'RUNNING' };
   }
 
   /**
-   * Pause a running campaign
+   * Pause a running campaign (never overrides an already completed campaign)
    */
-  async pauseCampaign(campaignId: string): Promise<void> {
+  async pauseCampaign(campaignId: string) {
+    const stats = await campaignRepository.updateCampaignStats(campaignId);
+    if (stats.isFinished) {
+      return {
+        ...stats,
+        message: 'Campaign already completed all recipients',
+      };
+    }
+
     const queued = this.activeCampaigns.get(campaignId);
     if (queued) {
       queued.isPaused = true;
     }
-    await campaignRepository.update(campaignId, { status: 'PAUSED' });
-    logger.info(`Campaign paused: ${campaignId}`);
+
+    await prisma.campaign.updateMany({
+      where: { id: campaignId, status: 'RUNNING' },
+      data: { status: 'PAUSED' },
+    });
+
+    const finalStats = await campaignRepository.updateCampaignStats(campaignId);
+    logger.info(`Campaign paused: ${campaignId}`, { status: finalStats.status });
+    return {
+      ...finalStats,
+      message: finalStats.isFinished ? 'Campaign already completed' : 'Campaign paused',
+    };
   }
 
   /**
-   * Resume a paused campaign
+   * Resume a paused campaign only if recipients remain
    */
-  async resumeCampaign(campaignId: string): Promise<void> {
+  async resumeCampaign(campaignId: string) {
+    const stats = await campaignRepository.updateCampaignStats(campaignId);
+    if (stats.isFinished) {
+      throw new AppError('Campaign is already completed; no remaining recipients to resume', 400);
+    }
+
     const queued = this.activeCampaigns.get(campaignId);
     if (queued) {
       queued.isPaused = false;
       queued.isCancelled = false;
     }
-    await this.startCampaign(campaignId);
+
+    return this.startCampaign(campaignId);
   }
 
   /**
    * Cancel a campaign
    */
-  async cancelCampaign(campaignId: string): Promise<void> {
+  async cancelCampaign(campaignId: string) {
     const queued = this.activeCampaigns.get(campaignId);
     if (queued) {
       queued.isCancelled = true;
     }
-    await campaignRepository.update(campaignId, { status: 'CANCELLED' });
+    await prisma.campaign.updateMany({
+      where: { id: campaignId, status: { in: ['RUNNING', 'PAUSED', 'SCHEDULED'] } },
+      data: { status: 'CANCELLED' },
+    });
     this.activeCampaigns.delete(campaignId);
     logger.info(`Campaign cancelled: ${campaignId}`);
+    return campaignRepository.updateCampaignStats(campaignId);
   }
 
   /**
    * Retry failed emails for a campaign
    */
-  async retryFailed(campaignId: string): Promise<void> {
-    // Reset failed recipients to PENDING
-    await prisma.campaignRecipient.updateMany({
+  async retryFailed(campaignId: string) {
+    const resetResult = await prisma.campaignRecipient.updateMany({
       where: {
         campaignId,
         status: 'FAILED',
         retryCount: { lt: 3 },
       },
-      data: { status: 'PENDING' },
+      data: { status: 'PENDING', error: null },
     });
 
-    // Restart campaign
-    await this.startCampaign(campaignId);
+    if (resetResult.count === 0) {
+      throw new AppError('No retryable failed recipients found (max 3 attempts reached)', 400);
+    }
+
+    // Move campaign back to PAUSED so startCampaign can transition it to RUNNING
+    await prisma.campaign.updateMany({
+      where: { id: campaignId, status: { in: ['COMPLETED', 'FAILED'] } },
+      data: { status: 'PAUSED', completedAt: null },
+    });
+
+    return this.startCampaign(campaignId);
   }
 
   /**
-   * Get campaign progress
+   * Process a single bounded batch inside an HTTP request (ideal for Vercel serverless & fast feedback)
    */
-  async getProgress(campaignId: string) {
-    const campaign = await campaignRepository.findById(campaignId);
-    if (!campaign) return null;
+  async processTick(campaignId: string, maxItems = 10) {
+    const initialStats = await campaignRepository.updateCampaignStats(campaignId);
+    if (initialStats.status !== 'RUNNING' || initialStats.isFinished) {
+      return {
+        campaignId,
+        status: initialStats.status,
+        total: initialStats.total,
+        sent: initialStats.sent,
+        failed: initialStats.failed,
+        pending: initialStats.pending,
+        sending: initialStats.sending,
+        percentage: initialStats.total > 0
+          ? Math.round(((initialStats.sent + initialStats.failed) / initialStats.total) * 100)
+          : 0,
+      };
+    }
+
+    const campaign = await prisma.campaign.findUnique({
+      where: { id: campaignId },
+      include: {
+        smtpAccount: true,
+        template: { include: { storedFiles: true } },
+        attachments: true,
+        storedFiles: true,
+      },
+    });
+
+    if (!campaign || campaign.status !== 'RUNNING') {
+      return this.getProgress(campaignId);
+    }
+
+    const batchLimit = Math.min(campaign.batchSize || 50, maxItems);
+    const claimed = await campaignRepository.claimRecipientsBatch(campaignId, batchLimit);
+
+    if (claimed.length === 0) {
+      const reconciled = await campaignRepository.updateCampaignStats(campaignId);
+      if (reconciled.isFinished) {
+        await this.notifyCompletion(campaign, reconciled.sent, reconciled.failed);
+      }
+      return this.getProgress(campaignId);
+    }
+
+    const prepared = this.prepareMessageAssets(campaign as any);
+    const CONCURRENCY = 5;
+
+    for (let i = 0; i < claimed.length; i += CONCURRENCY) {
+      const chunk = claimed.slice(i, i + CONCURRENCY);
+      await Promise.all(
+        chunk.map(async (recipient) => {
+          const result = await emailService.sendPersonalizedEmail(
+            campaign.smtpAccount,
+            campaign.template,
+            recipient.contact,
+            campaign.subject,
+            prepared.attachments.length > 0 ? prepared.attachments : undefined,
+            prepared.extraHtmlSuffix || undefined,
+            prepared.extraTextSuffix || undefined
+          );
+
+          if (result.success) {
+            await campaignRepository.updateRecipientStatus(recipient.id, 'SENT');
+          } else {
+            await campaignRepository.updateRecipientStatus(recipient.id, 'FAILED', result.error);
+          }
+        })
+      );
+    }
+
+    const afterStats = await campaignRepository.updateCampaignStats(campaignId);
+    if (afterStats.isFinished) {
+      this.activeCampaigns.delete(campaignId);
+      await this.notifyCompletion(campaign, afterStats.sent, afterStats.failed);
+    }
 
     return {
-      campaignId: campaign.id,
-      status: campaign.status,
-      total: campaign.totalRecipients,
-      sent: campaign.sent,
-      failed: campaign.failed,
-      percentage: campaign.totalRecipients > 0
-        ? Math.round((campaign.sent / campaign.totalRecipients) * 100)
+      campaignId,
+      status: afterStats.status,
+      total: afterStats.total,
+      sent: afterStats.sent,
+      failed: afterStats.failed,
+      pending: afterStats.pending,
+      sending: afterStats.sending,
+      percentage: afterStats.total > 0
+        ? Math.round(((afterStats.sent + afterStats.failed) / afterStats.total) * 100)
         : 0,
-      isActive: this.activeCampaigns.has(campaignId),
+      isActive: afterStats.status === 'RUNNING',
     };
   }
 
   /**
-   * Process campaign — send emails in batches
+   * Get authoritative campaign progress from persisted recipient results
    */
-  private async processCampaign(campaign: Campaign & {
-    smtpAccount: SmtpAccount;
+  async getProgress(campaignId: string) {
+    const stats = await campaignRepository.updateCampaignStats(campaignId);
+    const total = stats.total;
+    const processed = stats.sent + stats.failed;
+
+    return {
+      campaignId,
+      status: stats.status,
+      total,
+      sent: stats.sent,
+      failed: stats.failed,
+      pending: stats.pending,
+      sending: stats.sending,
+      percentage: total > 0 ? Math.round((processed / total) * 100) : 0,
+      isActive: stats.status === 'RUNNING',
+    };
+  }
+
+  private prepareMessageAssets(campaign: Campaign & {
     template: Template & { storedFiles?: StoredFile[] };
     attachments: Array<{ filename: string; originalName: string; path: string }>;
     storedFiles?: StoredFile[];
-  }): Promise<void> {
-    const batchSize = campaign.batchSize || 50;
-    const delayMs = campaign.delayMs || 1000;
-
-    logger.info(`Processing campaign: ${campaign.name} (batch: ${batchSize}, delay: ${delayMs}ms)`);
-
-    // Combine campaign files + template files (deduplicated by id)
+  }) {
     const fileMap = new Map<string, StoredFile>();
-    for (const f of campaign.template?.storedFiles || []) {
-      fileMap.set(f.id, f);
-    }
-    for (const f of campaign.storedFiles || []) {
-      fileMap.set(f.id, f);
-    }
+    for (const f of campaign.template?.storedFiles || []) fileMap.set(f.id, f);
+    for (const f of campaign.storedFiles || []) fileMap.set(f.id, f);
     const allStoredFiles = Array.from(fileMap.values());
 
-    // Build MIME attachments (legacy disk attachments + persistent StoredFile attachments & inline images)
     const attachments: EmailAttachmentInput[] = campaign.attachments.map((a) => ({
       filename: a.originalName,
       path: a.path,
@@ -205,7 +336,6 @@ class QueueService {
       }
     }
 
-    // Build inline image HTML & download link HTML/Text suffixes
     const baseUrl = getPublicBaseUrl();
     let extraHtmlSuffix = '';
     let extraTextSuffix = '';
@@ -228,7 +358,7 @@ class QueueService {
     if (downloadLinkFiles.length > 0) {
       const linksListHtml = downloadLinkFiles
         .map((f) => {
-          const url = `${baseUrl}/api/files/download/${f.downloadToken}`;
+          const url = new URL(`/api/files/download/${f.downloadToken}`, baseUrl).toString();
           const sizeLabel = f.size >= 1024 * 1024 ? `${(f.size / (1024 * 1024)).toFixed(2)} MB` : `${Math.max(1, Math.round(f.size / 1024))} KB`;
           const expiryNote =
             f.accessType === 'EXPIRING' && f.expiresAt
@@ -245,107 +375,110 @@ class QueueService {
         </div>`;
 
       const linksListText = downloadLinkFiles
-        .map((f) => `- ${f.originalName}: ${baseUrl}/api/files/download/${f.downloadToken}`)
+        .map((f) => `- ${f.originalName}: ${new URL(`/api/files/download/${f.downloadToken}`, baseUrl).toString()}`)
         .join('\n');
       extraTextSuffix += `\n\nDownloadable Files:\n${linksListText}`;
     }
 
+    return { attachments, extraHtmlSuffix, extraTextSuffix };
+  }
+
+  private async notifyCompletion(campaign: { id: string; userId: string; name: string }, sentCount: number, failedCount: number) {
+    const hasOnlyFailures = failedCount > 0 && sentCount === 0;
+    await notificationService.create({
+      userId: campaign.userId,
+      title: hasOnlyFailures ? 'Campaign Send Failed' : 'Campaign Completed',
+      message: hasOnlyFailures
+        ? `Campaign "${campaign.name}" finished with ${failedCount} failed email(s) and 0 sent.`
+        : `Campaign "${campaign.name}" completed (${sentCount} sent${failedCount > 0 ? `, ${failedCount} failed` : ''}).`,
+      type: hasOnlyFailures ? 'ERROR' : 'SUCCESS',
+      link: `/campaigns/${campaign.id}`,
+    });
+  }
+
+  /**
+   * Background loop for long-running Node servers (non-serverless)
+   */
+  private async processCampaign(campaign: Campaign & {
+    smtpAccount: SmtpAccount;
+    template: Template & { storedFiles?: StoredFile[] };
+    attachments: Array<{ filename: string; originalName: string; path: string }>;
+    storedFiles?: StoredFile[];
+  }): Promise<void> {
+    const batchSize = campaign.batchSize || 50;
+    const delayMs = campaign.delayMs || 1000;
+
+    logger.info(`Processing campaign: ${campaign.name} (batch: ${batchSize}, delay: ${delayMs}ms)`);
+
     try {
+      const prepared = this.prepareMessageAssets(campaign);
+
       while (true) {
+        const current = await prisma.campaign.findUnique({
+          where: { id: campaign.id },
+          select: { status: true },
+        });
         const queued = this.activeCampaigns.get(campaign.id);
 
-        // Check if cancelled
-        if (!queued || queued.isCancelled) {
+        if (!current || current.status === 'CANCELLED' || queued?.isCancelled) {
           logger.info(`Campaign cancelled: ${campaign.id}`);
           break;
         }
 
-        // Check if paused
-        if (queued.isPaused) {
-          await delay(1000);
-          continue;
-        }
-
-        // Get next batch of pending recipients
-        const pendingRecipients = await campaignRepository.getPendingRecipients(
-          campaign.id,
-          batchSize
-        ) as (CampaignRecipient & { contact: Contact })[];
-
-        // If no more pending recipients, campaign is complete
-        if (pendingRecipients.length === 0) {
-          await campaignRepository.update(campaign.id, {
-            status: 'COMPLETED',
-            completedAt: new Date(),
-          });
-          await campaignRepository.updateCampaignStats(campaign.id);
-          const latestCampaign = await campaignRepository.findById(campaign.id);
-          this.activeCampaigns.delete(campaign.id);
-          logger.info(`Campaign completed: ${campaign.name}`);
-
-          const sentCount = latestCampaign?.sent ?? campaign.sent;
-          const failedCount = latestCampaign?.failed ?? campaign.failed;
-          const hasOnlyFailures = failedCount > 0 && sentCount === 0;
-
-          // Create notification
-          await notificationService.create({
-            userId: campaign.userId,
-            title: hasOnlyFailures ? 'Campaign Send Failed' : 'Campaign Completed',
-            message: hasOnlyFailures
-              ? `Campaign "${campaign.name}" finished with ${failedCount} failed email(s) and 0 sent.`
-              : `Campaign "${campaign.name}" completed (${sentCount} sent${failedCount > 0 ? `, ${failedCount} failed` : ''}).`,
-            type: hasOnlyFailures ? 'ERROR' : 'SUCCESS',
-            link: `/campaigns/${campaign.id}`,
-          });
+        if (current.status === 'PAUSED' || queued?.isPaused) {
+          // Ensure if all recipients already finished, it transitions to COMPLETED instead of staying PAUSED
+          const reconciled = await campaignRepository.updateCampaignStats(campaign.id);
+          if (reconciled.isFinished) {
+            this.activeCampaigns.delete(campaign.id);
+            await this.notifyCompletion(campaign, reconciled.sent, reconciled.failed);
+          }
           break;
         }
 
-        // Process batch with limited concurrency (e.g., 5 at a time) to be faster
-        const CONCURRENCY = 5;
-        for (let i = 0; i < pendingRecipients.length; i += CONCURRENCY) {
-          const chunk = pendingRecipients.slice(i, i + CONCURRENCY);
-          const queued = this.activeCampaigns.get(campaign.id);
-          if (!queued || queued.isCancelled || queued.isPaused) break;
-
-          await Promise.all(chunk.map(async (recipient) => {
-            // Mark as sending
-            await campaignRepository.updateRecipientStatus(recipient.id, 'SENDING');
-
-            // Send email
-            const result = await emailService.sendPersonalizedEmail(
-              campaign.smtpAccount,
-              campaign.template,
-              recipient.contact,
-              campaign.subject,
-              attachments.length > 0 ? attachments : undefined,
-              extraHtmlSuffix || undefined,
-              extraTextSuffix || undefined
-            );
-
-            if (result.success) {
-              await campaignRepository.updateRecipientStatus(recipient.id, 'SENT');
-            } else {
-              await campaignRepository.updateRecipientStatus(
-                recipient.id,
-                'FAILED',
-                result.error
-              );
-            }
-          }));
-
-          // Update campaign stats periodically
-          await campaignRepository.updateCampaignStats(campaign.id);
-
-          // Delay between chunks to avoid spam
-          await delay(Math.max(100, delayMs / (batchSize / CONCURRENCY)));
+        const claimed = await campaignRepository.claimRecipientsBatch(campaign.id, batchSize);
+        if (claimed.length === 0) {
+          const reconciled = await campaignRepository.updateCampaignStats(campaign.id);
+          this.activeCampaigns.delete(campaign.id);
+          if (reconciled.isFinished) {
+            await this.notifyCompletion(campaign, reconciled.sent, reconciled.failed);
+          }
+          break;
         }
 
-        // Delay between batches
+        const CONCURRENCY = 5;
+        for (let i = 0; i < claimed.length; i += CONCURRENCY) {
+          const chunk = claimed.slice(i, i + CONCURRENCY);
+          await Promise.all(
+            chunk.map(async (recipient) => {
+              const result = await emailService.sendPersonalizedEmail(
+                campaign.smtpAccount,
+                campaign.template,
+                recipient.contact,
+                campaign.subject,
+                prepared.attachments.length > 0 ? prepared.attachments : undefined,
+                prepared.extraHtmlSuffix || undefined,
+                prepared.extraTextSuffix || undefined
+              );
+
+              if (result.success) {
+                await campaignRepository.updateRecipientStatus(recipient.id, 'SENT');
+              } else {
+                await campaignRepository.updateRecipientStatus(recipient.id, 'FAILED', result.error);
+              }
+            })
+          );
+
+          await campaignRepository.updateCampaignStats(campaign.id);
+        }
+
         await delay(delayMs);
       }
     } catch (error: any) {
       logger.error(`Campaign processing failed: ${campaign.id}`, { error: error.message });
-      await campaignRepository.update(campaign.id, { status: 'FAILED' });
+      await prisma.campaign.update({
+        where: { id: campaign.id },
+        data: { status: 'FAILED' },
+      });
       await campaignRepository.updateCampaignStats(campaign.id);
       this.activeCampaigns.delete(campaign.id);
 

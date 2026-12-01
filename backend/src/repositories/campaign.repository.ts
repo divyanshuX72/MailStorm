@@ -37,6 +37,7 @@ export class CampaignRepository {
             storedFiles: { select: CAMPAIGN_FILE_SELECT, orderBy: { createdAt: 'asc' } },
           },
         },
+        parentCampaign: { select: { id: true, name: true } },
         storedFiles: { select: CAMPAIGN_FILE_SELECT, orderBy: { createdAt: 'asc' } },
         _count: { select: { recipients: true, attachments: true, storedFiles: true } },
       },
@@ -58,6 +59,7 @@ export class CampaignRepository {
         include: {
           smtpAccount: { select: { name: true, provider: true } },
           template: { select: { name: true } },
+          parentCampaign: { select: { id: true, name: true } },
           storedFiles: { select: CAMPAIGN_FILE_SELECT, orderBy: { createdAt: 'asc' } },
           _count: { select: { recipients: true, storedFiles: true } },
         },
@@ -156,23 +158,94 @@ export class CampaignRepository {
     return prisma.campaignRecipient.update({ where: { id }, data });
   }
 
-  async updateCampaignStats(campaignId: string): Promise<void> {
-    const stats = await prisma.campaignRecipient.groupBy({
-      by: ['status'],
-      where: { campaignId },
-      _count: { status: true },
+  async claimRecipientsBatch(campaignId: string, limit: number) {
+    return prisma.$transaction(async (tx) => {
+      const campaign = await tx.campaign.findUnique({
+        where: { id: campaignId },
+        select: { status: true },
+      });
+      if (!campaign || campaign.status !== 'RUNNING') {
+        return [];
+      }
+
+      const candidates = await tx.campaignRecipient.findMany({
+        where: {
+          campaignId,
+          status: { in: ['PENDING', 'QUEUED'] },
+        },
+        take: limit,
+        include: { contact: true },
+        orderBy: { createdAt: 'asc' },
+      });
+
+      const claimed: typeof candidates = [];
+      for (const candidate of candidates) {
+        const key = candidate.idempotencyKey || `${campaignId}:${candidate.contactId}:${candidate.retryCount}`;
+        const updated = await tx.campaignRecipient.updateMany({
+          where: {
+            id: candidate.id,
+            status: { in: ['PENDING', 'QUEUED'] },
+          },
+          data: {
+            status: 'SENDING',
+            idempotencyKey: key,
+          },
+        });
+        if (updated.count === 1) {
+          claimed.push(candidate);
+        }
+      }
+
+      return claimed;
+    });
+  }
+
+  async updateCampaignStats(campaignId: string) {
+    const [campaign, stats] = await Promise.all([
+      prisma.campaign.findUnique({
+        where: { id: campaignId },
+        select: { id: true, status: true, completedAt: true, totalRecipients: true },
+      }),
+      prisma.campaignRecipient.groupBy({
+        by: ['status'],
+        where: { campaignId },
+        _count: { status: true },
+      }),
+    ]);
+
+    let sent = 0;
+    let failed = 0;
+    let pending = 0;
+    let sending = 0;
+    let total = 0;
+
+    stats.forEach((s) => {
+      const count = s._count.status;
+      total += count;
+      if (s.status === 'SENT') sent = count;
+      else if (s.status === 'FAILED' || s.status === 'BOUNCED') failed += count;
+      else if (s.status === 'PENDING' || s.status === 'QUEUED') pending += count;
+      else if (s.status === 'SENDING') sending += count;
     });
 
-    let sent = 0, failed = 0;
-    stats.forEach((s) => {
-      if (s.status === 'SENT') sent = s._count.status;
-      if (s.status === 'FAILED') failed = s._count.status;
-    });
+    const isFinished = total > 0 && pending === 0 && sending === 0;
+    let nextStatus = campaign?.status || 'DRAFT';
+    const updateData: Prisma.CampaignUpdateInput = { sent, failed };
+
+    if (isFinished && campaign && ['RUNNING', 'PAUSED', 'SCHEDULED'].includes(campaign.status)) {
+      nextStatus = sent === 0 && failed > 0 ? 'FAILED' : 'COMPLETED';
+      updateData.status = nextStatus as any;
+      if (!campaign.completedAt) {
+        updateData.completedAt = new Date();
+      }
+    }
 
     await prisma.campaign.update({
       where: { id: campaignId },
-      data: { sent, failed },
+      data: updateData,
     });
+
+    return { total, sent, failed, pending, sending, status: nextStatus, isFinished };
   }
 
   // Attachment operations

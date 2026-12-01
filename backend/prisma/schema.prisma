@@ -244,25 +244,30 @@ model Campaign {
   batchSize       Int            @default(50)
   delayMs         Int            @default(1000) // Delay between batches in ms
   retryAttempts   Int            @default(3)
-  contactGroup    String?        @db.VarChar(100)
-  userId          String
-  smtpAccountId   String
-  templateId      String
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  contactGroup     String?        @db.VarChar(100)
+  parentCampaignId String?
+  rerunNumber      Int            @default(0)
+  userId           String
+  smtpAccountId    String
+  templateId       String
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
 
   // Relations
-  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  smtpAccount SmtpAccount         @relation(fields: [smtpAccountId], references: [id], onDelete: Restrict)
-  template    Template            @relation(fields: [templateId], references: [id], onDelete: Restrict)
-  recipients  CampaignRecipient[]
-  attachments Attachment[]
-  storedFiles StoredFile[]
+  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  smtpAccount    SmtpAccount         @relation(fields: [smtpAccountId], references: [id], onDelete: Restrict)
+  template       Template            @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  parentCampaign Campaign?           @relation("CampaignReruns", fields: [parentCampaignId], references: [id], onDelete: SetNull)
+  reruns         Campaign[]          @relation("CampaignReruns")
+  recipients     CampaignRecipient[]
+  attachments    Attachment[]
+  storedFiles    StoredFile[]
 
   @@index([userId])
   @@index([status])
   @@index([smtpAccountId])
   @@index([templateId])
+  @@index([parentCampaignId])
   @@index([scheduledAt])
   @@index([createdAt])
   @@map("campaigns")
@@ -273,13 +278,14 @@ model Campaign {
 // ============================================
 
 model CampaignRecipient {
-  id         String          @id @default(uuid())
-  status     RecipientStatus @default(PENDING)
-  sentAt     DateTime?
-  error      String?         @db.Text
-  retryCount Int             @default(0)
-  campaignId String
-  contactId  String
+  id             String          @id @default(uuid())
+  status         RecipientStatus @default(PENDING)
+  sentAt         DateTime?
+  error          String?         @db.Text
+  retryCount     Int             @default(0)
+  idempotencyKey String?         @unique @db.VarChar(128)
+  campaignId     String
+  contactId      String
   createdAt  DateTime        @default(now())
   updatedAt  DateTime        @updatedAt
 
