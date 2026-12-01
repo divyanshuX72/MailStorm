@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
+import { authApi } from '@/services/auth.service';
+import { useThemeStore } from '@/hooks/useTheme';
 
 // Layouts
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -64,11 +66,35 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  const { initializeAuth } = useAuthStore();
+  const { initializeAuth, isAuthenticated, updateUser } = useAuthStore();
+  const { setTheme } = useThemeStore();
 
   useEffect(() => {
     initializeAuth();
   }, [initializeAuth]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    authApi
+      .getProfile()
+      .then((res) => {
+        if (cancelled) return;
+        const freshUser = res.data.data;
+        if (freshUser) {
+          updateUser(freshUser);
+          if (freshUser.theme === 'dark' || freshUser.theme === 'light') {
+            setTheme(freshUser.theme, false);
+          }
+        }
+      })
+      .catch(() => {
+        // Handled by axios interceptor if 401
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, updateUser, setTheme]);
 
   return (
     <Routes>

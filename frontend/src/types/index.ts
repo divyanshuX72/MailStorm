@@ -12,6 +12,7 @@ export interface User {
   phone?: string;
   company?: string;
   isActive: boolean;
+  theme?: 'dark' | 'light';
   lastLoginAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -27,7 +28,7 @@ export interface SmtpAccount {
   encryption: 'SSL' | 'TLS' | 'NONE';
   fromEmail: string;
   fromName: string;
-  provider: 'GMAIL' | 'OUTLOOK' | 'ZOHO' | 'OFFICE365' | 'CUSTOM';
+  provider: 'GMAIL' | 'OUTLOOK' | 'ZOHO' | 'OFFICE365' | 'YAHOO' | 'CUSTOM';
   isDefault: boolean;
   isEnabled: boolean;
   maxPerHour: number;
@@ -121,6 +122,17 @@ export interface CampaignProgress {
   failed: number;
   percentage: number;
   isActive: boolean;
+}
+
+export interface NotificationItem {
+  id: string;
+  title: string;
+  message: string;
+  type: 'INFO' | 'SUCCESS' | 'WARNING' | 'ERROR';
+  isRead: boolean;
+  link?: string | null;
+  userId: string;
+  createdAt: string;
 }
 
 // Dashboard Stats

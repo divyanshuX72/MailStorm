@@ -21,6 +21,7 @@ export const SMTP_PRESETS = {
   OUTLOOK: { host: 'smtp.office365.com', port: 587, encryption: 'TLS' as const },
   ZOHO: { host: 'smtp.zoho.com', port: 465, encryption: 'SSL' as const },
   OFFICE365: { host: 'smtp.office365.com', port: 587, encryption: 'TLS' as const },
+  YAHOO: { host: 'smtp.mail.yahoo.com', port: 465, encryption: 'SSL' as const },
   CUSTOM: { host: '', port: 587, encryption: 'TLS' as const },
 } as const;
 

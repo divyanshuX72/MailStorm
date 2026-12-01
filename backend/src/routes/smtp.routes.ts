@@ -6,7 +6,7 @@ import { Router } from 'express';
 import { smtpController } from '../controllers/smtp.controller';
 import { authenticate } from '../middleware/auth.middleware';
 import { validateBody } from '../middleware/validate.middleware';
-import { createSmtpSchema, updateSmtpSchema, testSmtpSchema } from '../validators/smtp.validator';
+import { createSmtpSchema, updateSmtpSchema, testSmtpSchema, testSmtpCredentialsSchema } from '../validators/smtp.validator';
 
 const router = Router();
 
@@ -14,6 +14,7 @@ const router = Router();
 router.use(authenticate);
 
 router.get('/presets', smtpController.getPresets);
+router.post('/test-connection', validateBody(testSmtpCredentialsSchema), smtpController.testCredentials);
 router.get('/', smtpController.getAll);
 router.get('/:id', smtpController.getById);
 router.post('/', validateBody(createSmtpSchema), smtpController.create);

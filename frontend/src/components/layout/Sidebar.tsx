@@ -7,6 +7,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/authStore';
+import { MailStormLogo } from '@/components/ui/MailStormLogo';
 import {
   LayoutDashboard,
   Users,
@@ -16,7 +17,6 @@ import {
   Settings,
   ChevronLeft,
   ChevronRight,
-  Zap,
   Server,
   Bot,
 } from 'lucide-react';
@@ -58,9 +58,7 @@ export default function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
       {/* Logo */}
       <div className="flex h-16 items-center border-b border-[hsl(var(--sidebar-border))] px-4">
         <Link to="/dashboard" className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl gradient-primary">
-            <Zap className="h-5 w-5 text-white" />
-          </div>
+          <MailStormLogo size="sm" />
           <AnimatePresence>
             {!isCollapsed && (
               <motion.span

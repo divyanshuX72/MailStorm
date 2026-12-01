@@ -27,7 +27,7 @@ export const authApi = {
   getProfile: () =>
     api.get<ApiResponse<User>>('/auth/profile'),
 
-  updateProfile: (data: { name?: string; phone?: string; company?: string }) =>
+  updateProfile: (data: { name?: string; phone?: string; company?: string; theme?: 'dark' | 'light' }) =>
     api.put<ApiResponse<User>>('/auth/profile', data),
 
   changePassword: (data: { currentPassword: string; newPassword: string }) =>

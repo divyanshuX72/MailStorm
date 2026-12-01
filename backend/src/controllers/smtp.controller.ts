@@ -56,6 +56,14 @@ class SmtpController {
     } catch (error) { next(error); }
   }
 
+  /** POST /api/smtp/test-connection */
+  async testCredentials(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await smtpService.verifyCredentials(req.user!.userId, req.body);
+      sendSuccess(res, result, result.message);
+    } catch (error) { next(error); }
+  }
+
   /** PATCH /api/smtp/:id/default */
   async setDefault(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {

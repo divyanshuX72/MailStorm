@@ -6,6 +6,7 @@
 import nodemailer from 'nodemailer';
 import { smtpRepository } from '../repositories/smtp.repository';
 import { encrypt, decrypt } from './encryption.service';
+import { notificationService } from './notification.service';
 import { AppError } from '../utils/helpers';
 import { SMTP_PRESETS } from '../utils/constants';
 import { SmtpInput, SmtpTestResult } from '../types';
@@ -161,9 +162,87 @@ class SmtpService {
       const responseTime = Date.now() - startTime;
       logger.error('SMTP test failed', { error: error.message, smtpId: id });
 
+      await notificationService.create({
+        userId,
+        title: 'SMTP Connection Failed',
+        message: `Test failed for "${smtp.name}" (${smtp.host}:${smtp.port}): ${error.message}`,
+        type: 'ERROR',
+        link: '/smtp',
+      });
+
       return {
         success: false,
         message: `SMTP test failed: ${error.message}`,
+        responseTime,
+      };
+    }
+  }
+
+  /**
+   * Verify SMTP credentials before saving (without revealing or logging password)
+   */
+  async verifyCredentials(
+    userId: string,
+    input: {
+      host: string;
+      port: number;
+      username: string;
+      password?: string;
+      encryption: string;
+      smtpId?: string;
+    }
+  ): Promise<SmtpTestResult> {
+    let password = input.password;
+
+    if (!password && input.smtpId) {
+      const existing = await smtpRepository.findById(input.smtpId);
+      if (!existing || existing.userId !== userId) {
+        throw new AppError('SMTP account not found', 404);
+      }
+      password = decrypt(existing.encryptedPassword);
+    }
+
+    if (!password) {
+      throw new AppError('Password is required to test connection', 400);
+    }
+
+    const startTime = Date.now();
+
+    try {
+      const transporter = this.createTransporter(
+        input.host,
+        input.port,
+        input.encryption,
+        input.username,
+        password
+      );
+      await transporter.verify();
+
+      return {
+        success: true,
+        message: 'SMTP authentication successful. Connection verified.',
+        responseTime: Date.now() - startTime,
+      };
+    } catch (error: any) {
+      const responseTime = Date.now() - startTime;
+      logger.error('SMTP credential verification failed', {
+        error: error.message,
+        host: input.host,
+        port: input.port,
+        userId,
+      });
+
+      await notificationService.create({
+        userId,
+        title: 'SMTP Connection Failed',
+        message: `Authentication failed for ${input.host}:${input.port}: ${error.message}`,
+        type: 'ERROR',
+        link: '/smtp',
+      });
+
+      return {
+        success: false,
+        message: `Connection failed: ${error.message}`,
         responseTime,
       };
     }

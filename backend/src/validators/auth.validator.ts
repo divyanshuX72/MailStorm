@@ -35,6 +35,9 @@ export const registerSchema = z.object({
     .max(100, 'Company must be at most 100 characters')
     .optional()
     .nullable(),
+  theme: z
+    .enum(['dark', 'light'])
+    .optional(),
 });
 
 export const loginSchema = z.object({
@@ -101,6 +104,9 @@ export const updateProfileSchema = z.object({
     .max(100, 'Company must be at most 100 characters')
     .optional()
     .nullable(),
+  theme: z
+    .enum(['dark', 'light'])
+    .optional(),
 });
 
 export const refreshTokenSchema = z.object({

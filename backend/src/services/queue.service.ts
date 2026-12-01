@@ -4,6 +4,7 @@
  */
 
 import { emailService } from './email.service';
+import { notificationService } from './notification.service';
 import { campaignRepository } from '../repositories/campaign.repository';
 import { smtpRepository } from '../repositories/smtp.repository';
 import { delay } from '../utils/helpers';
@@ -184,17 +185,23 @@ class QueueService {
             completedAt: new Date(),
           });
           await campaignRepository.updateCampaignStats(campaign.id);
+          const latestCampaign = await campaignRepository.findById(campaign.id);
           this.activeCampaigns.delete(campaign.id);
           logger.info(`Campaign completed: ${campaign.name}`);
 
+          const sentCount = latestCampaign?.sent ?? campaign.sent;
+          const failedCount = latestCampaign?.failed ?? campaign.failed;
+          const hasOnlyFailures = failedCount > 0 && sentCount === 0;
+
           // Create notification
-          await prisma.notification.create({
-            data: {
-              userId: campaign.userId,
-              title: 'Campaign Completed',
-              message: `Campaign "${campaign.name}" has been completed.`,
-              type: 'SUCCESS',
-            },
+          await notificationService.create({
+            userId: campaign.userId,
+            title: hasOnlyFailures ? 'Campaign Send Failed' : 'Campaign Completed',
+            message: hasOnlyFailures
+              ? `Campaign "${campaign.name}" finished with ${failedCount} failed email(s) and 0 sent.`
+              : `Campaign "${campaign.name}" completed (${sentCount} sent${failedCount > 0 ? `, ${failedCount} failed` : ''}).`,
+            type: hasOnlyFailures ? 'ERROR' : 'SUCCESS',
+            link: `/campaigns/${campaign.id}`,
           });
           break;
         }
@@ -246,13 +253,12 @@ class QueueService {
       await campaignRepository.updateCampaignStats(campaign.id);
       this.activeCampaigns.delete(campaign.id);
 
-      await prisma.notification.create({
-        data: {
-          userId: campaign.userId,
-          title: 'Campaign Failed',
-          message: `Campaign "${campaign.name}" failed: ${error.message}`,
-          type: 'ERROR',
-        },
+      await notificationService.create({
+        userId: campaign.userId,
+        title: 'Campaign Failed',
+        message: `Campaign "${campaign.name}" failed: ${error.message}`,
+        type: 'ERROR',
+        link: `/campaigns/${campaign.id}`,
       });
     }
   }

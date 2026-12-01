@@ -3,7 +3,7 @@
  */
 
 import api from './api';
-import type { ApiResponse, SmtpAccount, Contact, Template, Campaign, CampaignProgress, DashboardStats, PaginatedResponse, ContactImportResult, CampaignRecipient, ActivityLog } from '@/types';
+import type { ApiResponse, SmtpAccount, Contact, Template, Campaign, CampaignProgress, DashboardStats, PaginatedResponse, ContactImportResult, CampaignRecipient, ActivityLog, NotificationItem } from '@/types';
 
 // ============================================
 // SMTP API
@@ -16,6 +16,8 @@ export const smtpApi = {
   update: (id: string, data: any) => api.put<ApiResponse<SmtpAccount>>(`/smtp/${id}`, data),
   delete: (id: string) => api.delete<ApiResponse>(`/smtp/${id}`),
   test: (id: string, testEmail: string) => api.post<ApiResponse>(`/smtp/${id}/test`, { testEmail }),
+  testCredentials: (data: { host: string; port: number; username: string; password?: string; encryption: string; smtpId?: string }) =>
+    api.post<ApiResponse<{ success: boolean; message: string; responseTime: number }>>('/smtp/test-connection', data),
   setDefault: (id: string) => api.patch<ApiResponse>(`/smtp/${id}/default`),
   toggleEnabled: (id: string) => api.patch<ApiResponse<{ isEnabled: boolean }>>(`/smtp/${id}/toggle`),
   getPresets: () => api.get<ApiResponse>('/smtp/presets'),
@@ -84,4 +86,14 @@ export const reportsApi = {
   getSmtpUsage: () => api.get<ApiResponse>('/reports/smtp-usage'),
   getActivityLogs: (params?: Record<string, string>) => api.get<ApiResponse<{ logs: ActivityLog[]; total: number }>>('/reports/activity-logs', { params }),
   exportExcel: (type: 'daily' | 'monthly') => api.get('/reports/export/excel', { params: { type }, responseType: 'blob' }),
+};
+
+// ============================================
+// NOTIFICATIONS API
+// ============================================
+
+export const notificationsApi = {
+  getAll: () => api.get<ApiResponse<{ notifications: NotificationItem[]; unreadCount: number }>>('/notifications'),
+  markAsRead: (id: string) => api.patch<ApiResponse<{ notification: NotificationItem; unreadCount: number }>>(`/notifications/${id}/read`),
+  markAllAsRead: () => api.patch<ApiResponse<{ unreadCount: number }>>('/notifications/read-all'),
 };

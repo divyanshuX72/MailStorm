@@ -8,6 +8,7 @@ import { contactRepository } from '../repositories/contact.repository';
 import { smtpRepository } from '../repositories/smtp.repository';
 import { templateRepository } from '../repositories/template.repository';
 import { queueService } from './queue.service';
+import { notificationService } from './notification.service';
 import { AppError } from '../utils/helpers';
 import { parsePagination, createPaginationMeta, parseSort } from '../utils/pagination';
 import { CampaignInput, PaginatedResponse } from '../types';
@@ -74,6 +75,15 @@ class CampaignService {
     await campaignRepository.addRecipients(recipientData);
 
     await this.logActivity(userId, 'CREATE', campaign.id);
+    if (status === 'SCHEDULED' && campaign.scheduledAt) {
+      await notificationService.create({
+        userId,
+        title: 'Campaign Scheduled',
+        message: `Campaign "${campaign.name}" scheduled for ${campaign.scheduledAt.toISOString()} (${contacts.length} recipients).`,
+        type: 'INFO',
+        link: `/campaigns/${campaign.id}`,
+      });
+    }
     logger.info(`Campaign created: ${campaign.name} with ${contacts.length} recipients`);
 
     return campaign;

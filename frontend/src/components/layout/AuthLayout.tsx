@@ -3,8 +3,8 @@
  */
 
 import { Outlet } from 'react-router-dom';
-import { Zap } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { MailStormLogo } from '@/components/ui/MailStormLogo';
 
 export default function AuthLayout() {
   return (
@@ -23,9 +23,7 @@ export default function AuthLayout() {
       >
         {/* Logo */}
         <div className="mb-8 flex flex-col items-center">
-          <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl gradient-primary shadow-lg shadow-[hsl(var(--primary)/0.3)]">
-            <Zap className="h-7 w-7 text-white" />
-          </div>
+          <MailStormLogo size="lg" className="mb-3" />
           <h1 className="text-2xl font-bold text-[hsl(var(--foreground))]">MailStorm</h1>
           <p className="mt-1 text-sm text-[hsl(var(--muted-foreground))]">Email Campaign Management</p>
         </div>

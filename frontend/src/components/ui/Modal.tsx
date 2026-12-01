@@ -72,9 +72,9 @@ export function Modal({ isOpen, onClose, title, children, maxWidth = 'max-w-2xl'
             role="dialog"
             aria-modal="true"
             aria-labelledby="modal-title"
-            className={`fixed left-1/2 top-1/2 z-[10000] flex w-full flex-col overflow-hidden rounded-2xl bg-[hsl(var(--card))] shadow-2xl border border-[hsl(var(--border))] ${maxWidth}`}
+            className={`fixed left-1/2 top-1/2 z-[10000] flex w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-2xl bg-[hsl(var(--card))] shadow-2xl border border-[hsl(var(--border))] ${maxWidth}`}
             style={{
-              maxHeight: '90vh',
+              maxHeight: '90dvh',
             }}
           >
             {/* Header (Sticky) */}

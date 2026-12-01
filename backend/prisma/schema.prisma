@@ -27,6 +27,7 @@ enum SmtpProvider {
   OUTLOOK
   ZOHO
   OFFICE365
+  YAHOO
   CUSTOM
 }
 
@@ -88,6 +89,7 @@ model User {
   phone         String?   @db.VarChar(20)
   company       String?   @db.VarChar(100)
   isActive      Boolean   @default(true)
+  theme         String    @default("dark") @db.VarChar(20)
   refreshToken  String?   @db.Text
   resetToken    String?   @db.VarChar(255)
   resetTokenExp DateTime?

@@ -30,6 +30,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     localStorage.setItem('accessToken', accessToken);
     localStorage.setItem('refreshToken', refreshToken);
     localStorage.setItem('user', JSON.stringify(user));
+    if (user.theme === 'dark' || user.theme === 'light') {
+      const root = document.documentElement;
+      root.classList.remove('dark', 'light');
+      root.classList.add(user.theme);
+      localStorage.setItem('theme', user.theme);
+    }
     set({ user, accessToken, isAuthenticated: true, isLoading: false });
   },
 

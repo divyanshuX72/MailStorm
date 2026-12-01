@@ -89,7 +89,7 @@ class AuthService {
     });
 
     // Store refresh token and update last login
-    await Promise.all([
+    const [, updatedUser] = await Promise.all([
       userRepository.updateRefreshToken(user.id, tokens.refreshToken),
       userRepository.updateLastLogin(user.id),
     ]);
@@ -99,7 +99,7 @@ class AuthService {
 
     logger.info(`User logged in: ${user.email}`);
 
-    const { password: _, refreshToken: __, resetToken: ___, resetTokenExp: ____, ...safeUser } = user;
+    const { password: _, refreshToken: __, resetToken: ___, resetTokenExp: ____, ...safeUser } = updatedUser;
     return { user: safeUser, tokens };
   }
 
@@ -238,7 +238,7 @@ class AuthService {
   /**
    * Update user profile
    */
-  async updateProfile(userId: string, data: { name?: string; phone?: string | null; company?: string | null }): Promise<Partial<User>> {
+  async updateProfile(userId: string, data: { name?: string; phone?: string | null; company?: string | null; theme?: string }): Promise<Partial<User>> {
     const user = await userRepository.update(userId, data);
     const { password, refreshToken, resetToken, resetTokenExp, ...safeUser } = user;
     return safeUser;
