@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="430" viewBox="0 0 1200 430" role="img" aria-labelledby="title desc">
+<title id="title">MailStorm by TechDwar Technologies</title>
+<desc id="desc">Email campaigns, without the scattered work. Contacts, templates, SMTP, campaigns, and reports in one place.</desc>
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#0d1728"/><stop offset="1" stop-color="#17324f"/></linearGradient></defs>
+<rect width="1200" height="430" rx="24" fill="url(#bg)"/>
+<g font-family="Segoe UI,Arial,sans-serif">
+<rect x="48" y="40" width="246" height="34" rx="17" fill="#25435b"/>
+<text x="66" y="62" font-size="14" fill="#b8e4ff" letter-spacing="1">TECHDWAR TECHNOLOGIES</text>
+<text x="48" y="155" font-size="68" fill="#fff" font-weight="700">MailStorm</text>
+<text x="50" y="205" font-size="30" fill="#dce8f5">Email campaigns, without the scattered work.</text>
+<text x="50" y="249" font-size="20" fill="#aec3d9">Bring your contacts, templates, and outreach together.</text>
+<rect x="50" y="292" width="290" height="52" rx="12" fill="#79caff"/>
+<text x="69" y="325" font-size="19" font-weight="600" fill="#102238">mailstorm.techdwar.com</text>
+<text x="50" y="388" font-size="15" fill="#aec3d9">CONTACTS  /  TEMPLATES  /  SMTP  /  CAMPAIGNS  /  REPORTS</text>
+<g transform="translate(895 95)"><rect width="242" height="200" rx="24" fill="#243f59" stroke="#456782"/><rect x="30" y="47" width="182" height="116" rx="12" fill="#79caff"/><path d="M32 52 L121 116 L210 52" fill="none" stroke="#17324f" stroke-width="9" stroke-linejoin="round"/><circle cx="210" cy="172" r="30" fill="#b0f0d5"/><path d="M195 172 L205 182 L225 160" fill="none" stroke="#145e49" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></g>
+</g></svg>
