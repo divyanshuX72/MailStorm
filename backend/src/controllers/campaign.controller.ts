@@ -29,6 +29,13 @@ class CampaignController {
     } catch (error) { next(error); }
   }
 
+  async update(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const campaign = await campaignService.update(req.params.id as string, req.user!.userId, req.body);
+      sendSuccess(res, campaign, 'Campaign updated successfully');
+    } catch (error) { next(error); }
+  }
+
   async start(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       await campaignService.start(req.params.id as string, req.user!.userId);

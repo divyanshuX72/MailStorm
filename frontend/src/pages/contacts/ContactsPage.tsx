@@ -103,34 +103,87 @@ export default function ContactsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-[hsl(var(--foreground))]">Contacts</h1>
           <p className="mt-1 text-sm text-[hsl(var(--muted-foreground))]">{pagination?.total || 0} total contacts</p>
         </div>
-        <div className="flex gap-2">
-          <button onClick={() => setShowImport(true)} className="flex items-center gap-2 rounded-xl border border-[hsl(var(--border))] px-4 py-2.5 text-sm font-medium text-[hsl(var(--foreground))] hover:bg-[hsl(var(--secondary))]"><Upload className="h-4 w-4" /> Import</button>
-          <button onClick={() => { resetForm(); setShowForm(true); }} className="flex items-center gap-2 rounded-xl gradient-primary px-4 py-2.5 text-sm font-medium text-white shadow-lg shadow-[hsl(var(--primary)/0.3)] hover:opacity-90"><Plus className="h-4 w-4" /> Add Contact</button>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setShowImport(true)} className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-[hsl(var(--border))] px-4 py-2.5 text-sm font-medium text-[hsl(var(--foreground))] hover:bg-[hsl(var(--secondary))] sm:flex-none"><Upload className="h-4 w-4" /> Import</button>
+          <button onClick={() => { resetForm(); setShowForm(true); }} className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl gradient-primary px-4 py-2.5 text-sm font-medium text-white shadow-lg shadow-[hsl(var(--primary)/0.3)] hover:opacity-90 sm:flex-none"><Plus className="h-4 w-4" /> Add Contact</button>
         </div>
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[200px]">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="relative flex-1 min-w-0">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
           <input type="text" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="h-10 w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] pl-10 pr-4 text-sm outline-none focus:border-[hsl(var(--primary))]" placeholder="Search contacts..." />
         </div>
-        <select value={groupFilter} onChange={(e) => { setGroupFilter(e.target.value); setPage(1); }} className="h-10 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] px-3 text-sm outline-none">
+        <select value={groupFilter} onChange={(e) => { setGroupFilter(e.target.value); setPage(1); }} className="h-10 w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] px-3 text-sm outline-none sm:w-auto">
           <option value="">All Groups ({groups?.reduce((acc, g) => acc + g.count, 0) || 0})</option>
           {groups?.map(g => <option key={g.name} value={g.name}>{g.name} ({g.count})</option>)}
         </select>
         {selectedIds.length > 0 && (
-          <button onClick={() => { if (confirm(`Delete ${selectedIds.length} contacts?`)) bulkDeleteMutation.mutate(selectedIds); }} className="flex items-center gap-2 rounded-xl bg-[hsl(var(--destructive))] px-4 py-2.5 text-sm font-medium text-white"><Trash2 className="h-4 w-4" /> Delete ({selectedIds.length})</button>
+          <button onClick={() => { if (confirm(`Delete ${selectedIds.length} contacts?`)) bulkDeleteMutation.mutate(selectedIds); }} className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[hsl(var(--destructive))] px-4 py-2.5 text-sm font-medium text-white"><Trash2 className="h-4 w-4" /> Delete ({selectedIds.length})</button>
         )}
       </div>
 
-      {/* Table */}
-      <div className="overflow-hidden rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))]">
+      {/* Mobile Contact Cards */}
+      <div className="space-y-3 md:hidden">
+        {isLoading ? (
+          Array.from({ length: 4 }).map((_, i) => <div key={i} className="skeleton h-28 rounded-2xl" />)
+        ) : contacts.length > 0 ? (
+          contacts.map(contact => (
+            <div key={contact.id} className="rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-start gap-3">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.includes(contact.id)}
+                    onChange={() => toggleSelect(contact.id)}
+                    aria-label={`Select ${contact.email}`}
+                    className="mt-1 h-4 w-4 rounded"
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-[hsl(var(--foreground))]">{contact.email}</p>
+                    <p className="mt-0.5 text-xs text-[hsl(var(--muted-foreground))]">
+                      {[contact.firstName, contact.lastName].filter(Boolean).join(' ') || 'No name'}
+                      {contact.company ? ` · ${contact.company}` : ''}
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${contact.status === 'ACTIVE' ? 'badge-success' : contact.status === 'BOUNCED' ? 'badge-error' : 'badge-warning'}`}>
+                        {contact.status}
+                      </span>
+                      {contact.groupName && (
+                        <span className="rounded-md bg-[hsl(var(--primary)/0.1)] px-2 py-0.5 text-xs text-[hsl(var(--primary))]">
+                          {contact.groupName}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex shrink-0 gap-1">
+                  <button onClick={() => handleEdit(contact)} aria-label={`Edit ${contact.email}`} className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-[hsl(var(--secondary))]">
+                    <Edit className="h-4 w-4 text-[hsl(var(--muted-foreground))]" />
+                  </button>
+                  <button onClick={() => { if (confirm('Delete?')) deleteMutation.mutate(contact.id); }} aria-label={`Delete ${contact.email}`} className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-[hsl(var(--destructive)/0.1)]">
+                    <Trash2 className="h-4 w-4 text-[hsl(var(--muted-foreground))]" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))
+        ) : (
+          <div className="rounded-2xl border border-dashed border-[hsl(var(--border))] py-12 text-center">
+            <Users className="mx-auto mb-3 h-10 w-10 text-[hsl(var(--muted-foreground)/0.3)]" />
+            <p className="text-sm text-[hsl(var(--muted-foreground))]">No contacts found</p>
+          </div>
+        )}
+      </div>
+
+      {/* Desktop Table */}
+      <div className="hidden overflow-hidden rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] md:block">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -192,12 +245,12 @@ export default function ContactsPage() {
       <Modal isOpen={showForm} onClose={resetForm} title={`${editingContact ? 'Edit' : 'Add'} Contact`} maxWidth="max-w-md">
         <form onSubmit={(e) => { e.preventDefault(); createMutation.mutate(form); }} className="space-y-4">
           <div><label className="mb-1 block text-sm font-medium">Email *</label><input type="email" value={form.email} onChange={e => setForm(p => ({ ...p, email: e.target.value }))} className={inputClass} required /></div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div><label className="mb-1 block text-sm font-medium">First Name</label><input value={form.firstName} onChange={e => setForm(p => ({ ...p, firstName: e.target.value }))} className={inputClass} /></div>
             <div><label className="mb-1 block text-sm font-medium">Last Name</label><input value={form.lastName} onChange={e => setForm(p => ({ ...p, lastName: e.target.value }))} className={inputClass} /></div>
           </div>
           <div><label className="mb-1 block text-sm font-medium">Company</label><input value={form.company} onChange={e => setForm(p => ({ ...p, company: e.target.value }))} className={inputClass} /></div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div><label className="mb-1 block text-sm font-medium">Phone</label><input value={form.phone} onChange={e => setForm(p => ({ ...p, phone: e.target.value }))} className={inputClass} /></div>
             <div><label className="mb-1 block text-sm font-medium">Group</label><input value={form.groupName} onChange={e => setForm(p => ({ ...p, groupName: e.target.value }))} className={inputClass} placeholder="e.g., newsletter" /></div>
           </div>

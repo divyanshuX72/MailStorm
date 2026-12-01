@@ -63,33 +63,33 @@ export default function ReportsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-[hsl(var(--foreground))]">Reports</h1>
           <p className="mt-1 text-sm text-[hsl(var(--muted-foreground))]">Analytics and performance reports</p>
         </div>
         {(activeTab === 'daily' || activeTab === 'monthly') && (
-          <button onClick={() => handleExport(activeTab)} className="flex items-center gap-2 rounded-xl border border-[hsl(var(--border))] px-4 py-2.5 text-sm font-medium text-[hsl(var(--foreground))] hover:bg-[hsl(var(--secondary))]">
+          <button onClick={() => handleExport(activeTab)} className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[hsl(var(--border))] px-4 py-2.5 text-sm font-medium text-[hsl(var(--foreground))] hover:bg-[hsl(var(--secondary))] sm:w-auto">
             <Download className="h-4 w-4" /> Export Excel
           </button>
         )}
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 rounded-xl bg-[hsl(var(--secondary)/0.5)] p-1">
+      <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[hsl(var(--secondary)/0.5)] p-1 sm:flex sm:gap-1">
         {tabs.map(tab => {
           const Icon = tab.icon;
           return (
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
-              className={`flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-all ${
+              className={`flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-all sm:px-4 sm:text-sm ${
                 activeTab === tab.key
                   ? 'bg-[hsl(var(--card))] text-[hsl(var(--foreground))] shadow-sm'
                   : 'text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]'
               }`}
             >
-              <Icon className="h-4 w-4" /> <span className="hidden sm:inline">{tab.label}</span>
+              <Icon className="h-4 w-4 shrink-0" /> <span className="truncate">{tab.label}</span>
             </button>
           );
         })}

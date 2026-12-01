@@ -11,8 +11,10 @@ import { useState } from 'react';
 import {
   ArrowLeft, Play, Pause, StopCircle, RotateCcw,
   Send, Users, CheckCircle2, XCircle, AlertTriangle,
-  ChevronLeft, ChevronRight, Loader2,
+  ChevronLeft, ChevronRight, Loader2, Paperclip, Link2, Image as ImageIcon, Copy,
 } from 'lucide-react';
+import { formatFileSize } from '@/components/ui/FileManagerSection';
+import type { StoredFileItem } from '@/types';
 
 export default function CampaignDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -190,6 +192,59 @@ export default function CampaignDetailPage() {
           ))}
         </div>
       </motion.div>
+
+      {/* Files & Delivery */}
+      {(() => {
+        const combined = new Map<string, StoredFileItem>();
+        for (const f of campaign.template?.storedFiles || []) combined.set(f.id, f);
+        for (const f of campaign.storedFiles || []) combined.set(f.id, f);
+        const files = Array.from(combined.values());
+        if (files.length === 0) return null;
+
+        return (
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }} className="rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-6">
+            <h2 className="mb-4 text-lg font-semibold">Files &amp; Delivery</h2>
+            <div className="space-y-2.5">
+              {files.map((file) => (
+                <div key={file.id} className="flex flex-col gap-2 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--secondary)/0.3)] p-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    {file.deliveryMode === 'ATTACHMENT' ? (
+                      <Paperclip className="h-4 w-4 shrink-0 text-[hsl(var(--primary))]" />
+                    ) : file.deliveryMode === 'INLINE_IMAGE' ? (
+                      <ImageIcon className="h-4 w-4 shrink-0 text-[hsl(var(--accent))]" />
+                    ) : (
+                      <Link2 className="h-4 w-4 shrink-0 text-[hsl(var(--success))]" />
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-[hsl(var(--foreground))]">{file.originalName}</p>
+                      <p className="text-xs text-[hsl(var(--muted-foreground))]">
+                        {formatFileSize(file.size)} ·{' '}
+                        {file.deliveryMode === 'ATTACHMENT'
+                          ? 'Attached to email (MIME)'
+                          : file.deliveryMode === 'INLINE_IMAGE'
+                            ? 'Inline image in email body'
+                            : `Download link (${file.accessType === 'EXPIRING' ? 'Expiring' : 'Public'})`}
+                      </p>
+                    </div>
+                  </div>
+                  {file.deliveryMode === 'DOWNLOAD_LINK' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(`${window.location.origin}/api/files/download/${file.downloadToken}`);
+                        toast.success('Download link copied');
+                      }}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[hsl(var(--border))] px-3 py-1.5 text-xs font-medium hover:bg-[hsl(var(--secondary))]"
+                    >
+                      <Copy className="h-3.5 w-3.5" /> Copy Link
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </motion.div>
+        );
+      })()}
 
       {/* Recipients Table */}
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] overflow-hidden">

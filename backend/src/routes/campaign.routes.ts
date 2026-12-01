@@ -8,7 +8,7 @@ import { authenticate } from '../middleware/auth.middleware';
 import { validateBody } from '../middleware/validate.middleware';
 import { emailLimiter } from '../middleware/rateLimiter.middleware';
 import { attachmentUpload } from '../config/multer';
-import { createCampaignSchema } from '../validators/campaign.validator';
+import { createCampaignSchema, updateCampaignSchema } from '../validators/campaign.validator';
 
 const router = Router();
 
@@ -17,6 +17,7 @@ router.use(authenticate);
 router.get('/', campaignController.getAll);
 router.get('/:id', campaignController.getById);
 router.post('/', validateBody(createCampaignSchema), campaignController.create);
+router.put('/:id', validateBody(updateCampaignSchema), campaignController.update);
 router.delete('/:id', campaignController.delete);
 router.post('/:id/duplicate', campaignController.duplicate);
 router.post('/:id/rerun', emailLimiter, campaignController.rerun);

@@ -5,18 +5,40 @@
 import prisma from '../config/database';
 import { Prisma, Campaign, CampaignRecipient } from '@prisma/client';
 
+const CAMPAIGN_FILE_SELECT = {
+  id: true,
+  originalName: true,
+  safeName: true,
+  mimeType: true,
+  size: true,
+  deliveryMode: true,
+  accessType: true,
+  downloadToken: true,
+  expiresAt: true,
+  downloadCount: true,
+  createdAt: true,
+} as const;
+
 export class CampaignRepository {
   async create(data: Prisma.CampaignCreateInput): Promise<Campaign> {
     return prisma.campaign.create({ data });
   }
 
-  async findById(id: string): Promise<Campaign | null> {
+  async findById(id: string) {
     return prisma.campaign.findUnique({
       where: { id },
       include: {
         smtpAccount: { select: { id: true, name: true, fromEmail: true, provider: true } },
-        template: { select: { id: true, name: true, type: true } },
-        _count: { select: { recipients: true, attachments: true } },
+        template: {
+          select: {
+            id: true,
+            name: true,
+            type: true,
+            storedFiles: { select: CAMPAIGN_FILE_SELECT, orderBy: { createdAt: 'asc' } },
+          },
+        },
+        storedFiles: { select: CAMPAIGN_FILE_SELECT, orderBy: { createdAt: 'asc' } },
+        _count: { select: { recipients: true, attachments: true, storedFiles: true } },
       },
     });
   }
@@ -36,7 +58,8 @@ export class CampaignRepository {
         include: {
           smtpAccount: { select: { name: true, provider: true } },
           template: { select: { name: true } },
-          _count: { select: { recipients: true } },
+          storedFiles: { select: CAMPAIGN_FILE_SELECT, orderBy: { createdAt: 'asc' } },
+          _count: { select: { recipients: true, storedFiles: true } },
         },
       }),
       prisma.campaign.count({ where: params.where }),

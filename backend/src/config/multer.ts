@@ -46,20 +46,45 @@ const fileFilter = (allowedTypes: string[]) => {
   };
 };
 
-// Attachment upload config (PDF, images, DOCX, ZIP)
+// Attachment upload config (PDF, images, Office docs, TXT)
+export const ALLOWED_FILE_MIME_MAP: Record<string, string[]> = {
+  'application/pdf': ['.pdf'],
+  'image/jpeg': ['.jpg', '.jpeg'],
+  'image/png': ['.png'],
+  'image/webp': ['.webp'],
+  'application/msword': ['.doc'],
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
+  'application/vnd.ms-excel': ['.xls'],
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
+  'application/vnd.ms-powerpoint': ['.ppt'],
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': ['.pptx'],
+  'text/plain': ['.txt'],
+};
+
+const strictFileFilter: multer.Options['fileFilter'] = (_req, file, cb) => {
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  const allowedExts = ALLOWED_FILE_MIME_MAP[file.mimetype];
+  if (!allowedExts || !allowedExts.includes(ext)) {
+    cb(
+      new Error(
+        `Unsupported file "${file.originalname}" (${file.mimetype}). Allowed: PDF, JPG, PNG, WebP, DOC, DOCX, XLS, XLSX, PPT, PPTX, TXT.`
+      )
+    );
+    return;
+  }
+  cb(null, true);
+};
+
+export const persistentFileUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: env.MAX_FILE_SIZE, files: 10 },
+  fileFilter: strictFileFilter,
+});
+
 export const attachmentUpload = multer({
   storage: createStorage('attachments'),
   limits: { fileSize: env.MAX_FILE_SIZE },
-  fileFilter: fileFilter([
-    'application/pdf',
-    'image/jpeg',
-    'image/png',
-    'image/gif',
-    'image/webp',
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    'application/zip',
-    'application/x-zip-compressed',
-  ]),
+  fileFilter: fileFilter(Object.keys(ALLOWED_FILE_MIME_MAP)),
 });
 
 // Import upload config (Excel, CSV)

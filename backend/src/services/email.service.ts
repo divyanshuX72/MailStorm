@@ -12,6 +12,14 @@ import logger from '../utils/logger';
 import { Contact, SmtpAccount, Template } from '@prisma/client';
 import path from 'path';
 
+export interface EmailAttachmentInput {
+  filename: string;
+  path?: string;
+  content?: Buffer;
+  contentType?: string;
+  cid?: string;
+}
+
 interface SendEmailOptions {
   to: string;
   subject: string;
@@ -19,10 +27,7 @@ interface SendEmailOptions {
   text?: string;
   from?: string;
   fromName?: string;
-  attachments?: Array<{
-    filename: string;
-    path: string;
-  }>;
+  attachments?: EmailAttachmentInput[];
 }
 
 interface SendResult {
@@ -84,7 +89,9 @@ class EmailService {
     template: Template,
     contact: Contact,
     subject: string,
-    attachments?: Array<{ filename: string; path: string }>
+    attachments?: EmailAttachmentInput[],
+    extraHtmlSuffix?: string,
+    extraTextSuffix?: string
   ): Promise<SendResult> {
     // Build variable map from contact data
     const variables: Record<string, string> = {
@@ -99,12 +106,19 @@ class EmailService {
 
     // Replace variables in subject and content
     const personalizedSubject = replaceTemplateVariables(subject, variables);
-    const personalizedHtml = template.htmlContent
+    const baseHtml = template.htmlContent
       ? replaceTemplateVariables(template.htmlContent, variables)
       : undefined;
-    const personalizedText = template.textContent
+    const baseText = template.textContent
       ? replaceTemplateVariables(template.textContent, variables)
       : undefined;
+
+    const personalizedHtml = extraHtmlSuffix
+      ? `${baseHtml || (baseText ? `<p>${baseText.replace(/\n/g, '<br/>')}</p>` : '')}${extraHtmlSuffix}`
+      : baseHtml;
+    const personalizedText = extraTextSuffix
+      ? `${baseText || ''}${extraTextSuffix}`
+      : baseText;
 
     return this.sendEmail(smtpAccount.id, {
       to: contact.email,

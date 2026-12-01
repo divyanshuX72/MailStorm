@@ -64,7 +64,7 @@ export interface SmtpInput {
   encryption: 'SSL' | 'TLS' | 'NONE';
   fromEmail: string;
   fromName: string;
-  provider: 'GMAIL' | 'OUTLOOK' | 'ZOHO' | 'OFFICE365' | 'CUSTOM';
+  provider: 'GMAIL' | 'OUTLOOK' | 'ZOHO' | 'OFFICE365' | 'YAHOO' | 'CUSTOM';
   maxPerHour?: number;
   maxPerDay?: number;
 }
@@ -108,6 +108,7 @@ export interface TemplateInput {
   textContent?: string;
   type: 'HTML' | 'PLAIN';
   variables?: string[];
+  fileIds?: string[];
 }
 
 // ============================================
@@ -125,6 +126,7 @@ export interface CampaignInput {
   batchSize?: number;
   delayMs?: number;
   retryAttempts?: number;
+  fileIds?: string[];
 }
 
 export interface CampaignProgress {

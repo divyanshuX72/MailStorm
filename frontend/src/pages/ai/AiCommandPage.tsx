@@ -151,7 +151,7 @@ export default function AiCommandPage() {
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        className="rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-6 shadow-lg"
+        className="rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-4 shadow-lg sm:p-6"
         style={{
           boxShadow: '0 4px 24px hsl(var(--primary) / 0.06), 0 1px 3px hsl(var(--primary) / 0.04)',
         }}
@@ -177,7 +177,7 @@ export default function AiCommandPage() {
           />
 
           {/* Execute Button */}
-          <div className="mt-4 flex items-center justify-between">
+          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <span className="text-xs text-[hsl(var(--muted-foreground))]">
               Press <kbd className="rounded border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] px-1.5 py-0.5 font-mono text-xs">Enter</kbd> to execute
             </span>
@@ -186,7 +186,7 @@ export default function AiCommandPage() {
               id="ai-execute-button"
               onClick={handleExecute}
               disabled={!command.trim() || isProcessing}
-              className="inline-flex items-center gap-2 rounded-xl px-6 py-2.5 text-sm font-semibold text-white transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-6 py-2.5 text-sm font-semibold text-white transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
               style={{
                 background: isProcessing
                   ? 'hsl(var(--muted))'
@@ -222,7 +222,7 @@ export default function AiCommandPage() {
                 key={example}
                 onClick={() => handleExampleClick(example)}
                 disabled={isProcessing}
-                className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary)/0.5)] px-3 py-1.5 text-xs text-[hsl(var(--foreground))] transition-all duration-150 hover:border-[hsl(var(--primary)/0.4)] hover:bg-[hsl(var(--primary)/0.08)] hover:text-[hsl(var(--primary))] disabled:opacity-40"
+                className="min-h-[40px] max-w-full rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary)/0.5)] px-3 py-1.5 text-left text-xs whitespace-normal break-words text-[hsl(var(--foreground))] transition-all duration-150 hover:border-[hsl(var(--primary)/0.4)] hover:bg-[hsl(var(--primary)/0.08)] hover:text-[hsl(var(--primary))] disabled:opacity-40"
               >
                 {example}
               </button>

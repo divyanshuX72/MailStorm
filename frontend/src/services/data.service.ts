@@ -3,7 +3,7 @@
  */
 
 import api from './api';
-import type { ApiResponse, SmtpAccount, Contact, Template, Campaign, CampaignProgress, DashboardStats, PaginatedResponse, ContactImportResult, CampaignRecipient, ActivityLog, NotificationItem } from '@/types';
+import type { ApiResponse, SmtpAccount, Contact, Template, Campaign, CampaignProgress, DashboardStats, PaginatedResponse, ContactImportResult, CampaignRecipient, ActivityLog, NotificationItem, StoredFileItem, FileDeliveryMode, FileAccessType } from '@/types';
 
 // ============================================
 // SMTP API
@@ -62,6 +62,7 @@ export const campaignsApi = {
   getAll: (params?: Record<string, string>) => api.get<ApiResponse<PaginatedResponse<Campaign>>>('/campaigns', { params }),
   getById: (id: string) => api.get<ApiResponse<Campaign>>(`/campaigns/${id}`),
   create: (data: any) => api.post<ApiResponse<Campaign>>('/campaigns', data),
+  update: (id: string, data: any) => api.put<ApiResponse<Campaign>>(`/campaigns/${id}`, data),
   delete: (id: string) => api.delete<ApiResponse>(`/campaigns/${id}`),
   duplicate: (id: string) => api.post<ApiResponse<Campaign>>(`/campaigns/${id}/duplicate`),
   rerun: (id: string) => api.post<ApiResponse<Campaign>>(`/campaigns/${id}/rerun`),
@@ -86,6 +87,26 @@ export const reportsApi = {
   getSmtpUsage: () => api.get<ApiResponse>('/reports/smtp-usage'),
   getActivityLogs: (params?: Record<string, string>) => api.get<ApiResponse<{ logs: ActivityLog[]; total: number }>>('/reports/activity-logs', { params }),
   exportExcel: (type: 'daily' | 'monthly') => api.get('/reports/export/excel', { params: { type }, responseType: 'blob' }),
+};
+
+// ============================================
+// FILES API (ATTACHMENTS & DOWNLOAD LINKS)
+// ============================================
+
+export const filesApi = {
+  list: (params?: { templateId?: string; campaignId?: string }) =>
+    api.get<ApiResponse<StoredFileItem[]>>('/files', { params }),
+  upload: (formData: FormData) =>
+    api.post<ApiResponse<StoredFileItem[]>>('/files/upload', formData, {
+      headers: { 'Content-Type': undefined },
+    }),
+  update: (id: string, data: { deliveryMode?: FileDeliveryMode; accessType?: FileAccessType; expiresInDays?: number }) =>
+    api.patch<ApiResponse<StoredFileItem>>(`/files/${id}`, data),
+  replace: (id: string, formData: FormData) =>
+    api.put<ApiResponse<StoredFileItem>>(`/files/${id}/replace`, formData, {
+      headers: { 'Content-Type': undefined },
+    }),
+  remove: (id: string) => api.delete<ApiResponse>(`/files/${id}`),
 };
 
 // ============================================

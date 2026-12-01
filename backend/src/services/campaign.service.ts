@@ -9,6 +9,7 @@ import { smtpRepository } from '../repositories/smtp.repository';
 import { templateRepository } from '../repositories/template.repository';
 import { queueService } from './queue.service';
 import { notificationService } from './notification.service';
+import { fileService } from './file.service';
 import { AppError } from '../utils/helpers';
 import { parsePagination, createPaginationMeta, parseSort } from '../utils/pagination';
 import { CampaignInput, PaginatedResponse } from '../types';
@@ -74,6 +75,10 @@ class CampaignService {
 
     await campaignRepository.addRecipients(recipientData);
 
+    if (input.fileIds && input.fileIds.length > 0) {
+      await fileService.linkFilesToTarget(userId, input.fileIds, { campaignId: campaign.id });
+    }
+
     await this.logActivity(userId, 'CREATE', campaign.id);
     if (status === 'SCHEDULED' && campaign.scheduledAt) {
       await notificationService.create({
@@ -86,7 +91,36 @@ class CampaignService {
     }
     logger.info(`Campaign created: ${campaign.name} with ${contacts.length} recipients`);
 
-    return campaign;
+    return (await campaignRepository.findById(campaign.id)) || campaign;
+  }
+
+  /**
+   * Update a DRAFT or SCHEDULED campaign (including linked files)
+   */
+  async update(id: string, userId: string, input: Partial<CampaignInput>): Promise<Campaign> {
+    const existing = await campaignRepository.findById(id);
+    if (!existing || existing.userId !== userId) {
+      throw new AppError('Campaign not found', 404);
+    }
+    if (!['DRAFT', 'SCHEDULED'].includes(existing.status)) {
+      throw new AppError('Only draft or scheduled campaigns can be edited', 400);
+    }
+
+    const { fileIds, contactIds, scheduledAt, ...rest } = input;
+    const updateData: Prisma.CampaignUpdateInput = { ...rest };
+    if (scheduledAt !== undefined) {
+      updateData.scheduledAt = scheduledAt ? new Date(scheduledAt) : null;
+      updateData.status = scheduledAt ? 'SCHEDULED' : 'DRAFT';
+    }
+
+    await campaignRepository.update(id, updateData);
+
+    if (fileIds) {
+      await fileService.linkFilesToTarget(userId, fileIds, { campaignId: id });
+    }
+
+    await this.logActivity(userId, 'UPDATE', id);
+    return (await campaignRepository.findById(id))!;
   }
 
   /**
@@ -283,7 +317,7 @@ class CampaignService {
       template: { connect: { id: original.templateId } },
     });
 
-    return campaign;
+    return (await campaignRepository.findById(campaign.id)) || campaign;
   }
 
   /**
@@ -350,7 +384,7 @@ class CampaignService {
     // 7. Log activity
     await this.logActivity(userId, 'RERUN', campaign.id);
 
-    return campaign;
+    return (await campaignRepository.findById(campaign.id)) || campaign;
   }
 
   private async logActivity(userId: string, action: string, entityId: string): Promise<void> {

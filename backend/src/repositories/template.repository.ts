@@ -5,13 +5,30 @@
 import prisma from '../config/database';
 import { Prisma, Template } from '@prisma/client';
 
+const STORED_FILE_SELECT = {
+  id: true,
+  originalName: true,
+  safeName: true,
+  mimeType: true,
+  size: true,
+  deliveryMode: true,
+  accessType: true,
+  downloadToken: true,
+  expiresAt: true,
+  downloadCount: true,
+  createdAt: true,
+} as const;
+
 export class TemplateRepository {
   async create(data: Prisma.TemplateCreateInput): Promise<Template> {
     return prisma.template.create({ data });
   }
 
-  async findById(id: string): Promise<Template | null> {
-    return prisma.template.findUnique({ where: { id } });
+  async findById(id: string) {
+    return prisma.template.findUnique({
+      where: { id },
+      include: { storedFiles: { select: STORED_FILE_SELECT, orderBy: { createdAt: 'asc' } } },
+    });
   }
 
   async findAll(params: {
@@ -26,6 +43,7 @@ export class TemplateRepository {
         take: params.take,
         where: params.where,
         orderBy: params.orderBy,
+        include: { storedFiles: { select: STORED_FILE_SELECT, orderBy: { createdAt: 'asc' } } },
       }),
       prisma.template.count({ where: params.where }),
     ]);

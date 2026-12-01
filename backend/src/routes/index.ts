@@ -11,6 +11,7 @@ import templateRoutes from './template.routes';
 import campaignRoutes from './campaign.routes';
 import reportRoutes from './report.routes';
 import notificationRoutes from './notification.routes';
+import fileRoutes from './file.routes';
 import aiRoutes from '../ai/ai.routes';
 import agentRouter from '../agents/router';
 
@@ -34,6 +35,7 @@ router.use('/templates', templateRoutes);
 router.use('/campaigns', campaignRoutes);
 router.use('/reports', reportRoutes);
 router.use('/notifications', notificationRoutes);
+router.use('/files', fileRoutes);
 router.use('/ai-command', aiRoutes);
 router.use('/agents', agentRouter);
 

@@ -11,6 +11,7 @@ export const createTemplateSchema = z.object({
   textContent: z.string().optional().nullable(),
   type: z.enum(['HTML', 'PLAIN']).default('HTML'),
   variables: z.array(z.string()).optional(),
+  fileIds: z.array(z.string().uuid()).optional(),
 });
 
 export const updateTemplateSchema = createTemplateSchema.partial();

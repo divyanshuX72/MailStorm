@@ -8,13 +8,14 @@ import { useNavigate } from 'react-router-dom';
 import { campaignsApi, smtpApi, templatesApi } from '@/services/data.service';
 import { useGroups } from '@/hooks/useGroups';
 import { Modal } from '@/components/ui/Modal';
+import { FileManagerSection } from '@/components/ui/FileManagerSection';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
-import type { Campaign, SmtpAccount, Template } from '@/types';
+import type { Campaign, SmtpAccount, StoredFileItem, Template } from '@/types';
 import {
   Plus, Send, Trash2, Play, Pause, StopCircle, Copy,
-  Loader2, Search, ChevronLeft, ChevronRight, Eye,
-  RotateCcw, Clock, CheckCircle2, XCircle, RefreshCw,
+  Loader2, Search, ChevronLeft, ChevronRight, Eye, Edit,
+  RotateCcw, Clock, CheckCircle2, XCircle, RefreshCw, Paperclip,
 } from 'lucide-react';
 
 const STATUS_CONFIG: Record<string, { color: string; icon: React.ElementType; badge: string }> = {
@@ -34,11 +35,35 @@ export default function CampaignsPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [showForm, setShowForm] = useState(false);
+  const [editingCampaign, setEditingCampaign] = useState<Campaign | null>(null);
+  const [attachedFiles, setAttachedFiles] = useState<StoredFileItem[]>([]);
 
   const [form, setForm] = useState({
     name: '', subject: '', smtpAccountId: '', templateId: '',
     contactGroup: '', batchSize: 50, delayMs: 1000,
   });
+
+  const resetCampaignForm = () => {
+    setForm({ name: '', subject: '', smtpAccountId: '', templateId: '', contactGroup: '', batchSize: 50, delayMs: 1000 });
+    setAttachedFiles([]);
+    setEditingCampaign(null);
+    setShowForm(false);
+  };
+
+  const handleEditCampaign = (campaign: Campaign) => {
+    setForm({
+      name: campaign.name,
+      subject: campaign.subject,
+      smtpAccountId: campaign.smtpAccountId,
+      templateId: campaign.templateId,
+      contactGroup: campaign.contactGroup || '',
+      batchSize: campaign.batchSize,
+      delayMs: campaign.delayMs,
+    });
+    setAttachedFiles(campaign.storedFiles || []);
+    setEditingCampaign(campaign);
+    setShowForm(true);
+  };
 
   const { data: campaignsData, isLoading } = useQuery({
     queryKey: ['campaigns', page, search, statusFilter],
@@ -67,11 +92,12 @@ export default function CampaignsPage() {
   const { data: groups } = useGroups();
 
   const createMutation = useMutation({
-    mutationFn: (data: any) => campaignsApi.create(data),
+    mutationFn: (data: any) =>
+      editingCampaign ? campaignsApi.update(editingCampaign.id, data) : campaignsApi.create(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['campaigns'] });
-      toast.success('Campaign created');
-      setShowForm(false);
+      toast.success(editingCampaign ? 'Campaign updated' : 'Campaign created');
+      resetCampaignForm();
     },
     onError: (err: any) => toast.error(err.response?.data?.message || 'Failed'),
   });
@@ -115,23 +141,23 @@ export default function CampaignsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-[hsl(var(--foreground))]">Campaigns</h1>
           <p className="mt-1 text-sm text-[hsl(var(--muted-foreground))]">Create and manage email campaigns</p>
         </div>
-        <button onClick={() => setShowForm(true)} className="flex items-center gap-2 rounded-xl gradient-primary px-4 py-2.5 text-sm font-medium text-white shadow-lg shadow-[hsl(var(--primary)/0.3)] hover:opacity-90">
+        <button onClick={() => { resetCampaignForm(); setShowForm(true); }} className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl gradient-primary px-4 py-2.5 text-sm font-medium text-white shadow-lg shadow-[hsl(var(--primary)/0.3)] hover:opacity-90 sm:w-auto">
           <Plus className="h-4 w-4" /> New Campaign
         </button>
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[200px]">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="relative flex-1 min-w-0">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
           <input type="text" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="h-10 w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] pl-10 pr-4 text-sm outline-none focus:border-[hsl(var(--primary))]" placeholder="Search campaigns..." />
         </div>
-        <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="h-10 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] px-3 text-sm outline-none">
+        <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="h-10 w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] px-3 text-sm outline-none sm:w-auto">
           <option value="">All Status</option>
           {Object.keys(STATUS_CONFIG).map(s => <option key={s} value={s}>{s}</option>)}
         </select>
@@ -174,7 +200,14 @@ export default function CampaignsPage() {
                 <div className="mb-3">
                   <div className="mb-1 flex justify-between text-xs text-[hsl(var(--muted-foreground))]">
                     <span>{campaign.sent} / {campaign.totalRecipients} sent</span>
-                    <span>{progress}%</span>
+                    <span className="flex items-center gap-2">
+                      {(campaign.storedFiles?.length || campaign._count?.storedFiles || 0) > 0 && (
+                        <span className="inline-flex items-center gap-0.5 text-[hsl(var(--primary))]">
+                          <Paperclip className="h-3 w-3" /> {campaign.storedFiles?.length || campaign._count?.storedFiles}
+                        </span>
+                      )}
+                      {progress}%
+                    </span>
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-[hsl(var(--secondary))]">
                     <div className="h-full rounded-full transition-all duration-500" style={{ width: `${progress}%`, backgroundColor: statusInfo.color }} />
@@ -200,6 +233,9 @@ export default function CampaignsPage() {
                 {/* Actions */}
                 <div className="mt-auto flex items-center gap-1.5 border-t border-[hsl(var(--border))] pt-3">
                   <button onClick={() => navigate(`/campaigns/${campaign.id}`)} className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--secondary))]" title="View Details"><Eye className="h-4 w-4" /></button>
+                  {['DRAFT', 'SCHEDULED'].includes(campaign.status) && (
+                    <button onClick={() => handleEditCampaign(campaign)} className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--secondary))]" title="Edit Campaign"><Edit className="h-4 w-4" /></button>
+                  )}
                   
                   {campaign.status === 'DRAFT' && (
                     <button onClick={() => handleAction(campaign.id, 'start')} className="rounded-lg p-1.5 text-[hsl(var(--success))] hover:bg-[hsl(var(--success)/0.1)]" title="Start"><Play className="h-4 w-4" /></button>
@@ -248,9 +284,9 @@ export default function CampaignsPage() {
         </div>
       )}
 
-      {/* Create Campaign Modal */}
-      <Modal isOpen={showForm} onClose={() => setShowForm(false)} title="Create Campaign" maxWidth="max-w-lg">
-        <form onSubmit={(e) => { e.preventDefault(); createMutation.mutate({ ...form, batchSize: Number(form.batchSize), delayMs: Number(form.delayMs) }); }} className="space-y-4">
+      {/* Create/Edit Campaign Modal */}
+      <Modal isOpen={showForm} onClose={resetCampaignForm} title={editingCampaign ? 'Edit Campaign' : 'Create Campaign'} maxWidth="max-w-xl">
+        <form onSubmit={(e) => { e.preventDefault(); createMutation.mutate({ ...form, batchSize: Number(form.batchSize), delayMs: Number(form.delayMs), fileIds: attachedFiles.map((f) => f.id) }); }} className="space-y-4">
           <div><label className="mb-1 block text-sm font-medium">Campaign Name *</label><input value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} className={inputClass} placeholder="July Newsletter" required /></div>
           <div><label className="mb-1 block text-sm font-medium">Subject Line *</label><input value={form.subject} onChange={e => setForm(p => ({ ...p, subject: e.target.value }))} className={inputClass} placeholder="Hello {{name}}!" required /></div>
 
@@ -275,15 +311,23 @@ export default function CampaignsPage() {
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div><label className="mb-1 block text-sm font-medium">Batch Size</label><input type="number" value={form.batchSize} onChange={e => setForm(p => ({ ...p, batchSize: Number(e.target.value) }))} className={inputClass} min={1} max={500} /></div>
             <div><label className="mb-1 block text-sm font-medium">Delay (ms)</label><input type="number" value={form.delayMs} onChange={e => setForm(p => ({ ...p, delayMs: Number(e.target.value) }))} className={inputClass} min={100} max={60000} /></div>
           </div>
 
+          <FileManagerSection
+            files={attachedFiles}
+            onChange={setAttachedFiles}
+            inheritedFiles={templates?.find((t) => t.id === form.templateId)?.storedFiles || []}
+            campaignId={editingCampaign?.id}
+            showDeliverySummary
+          />
+
           <div className="flex gap-3 pt-4 mt-4 border-t border-[hsl(var(--border))]">
-            <button type="button" onClick={() => setShowForm(false)} className="flex-1 rounded-xl border border-[hsl(var(--border))] py-2.5 text-sm font-medium hover:bg-[hsl(var(--secondary))]">Cancel</button>
+            <button type="button" onClick={resetCampaignForm} className="flex-1 rounded-xl border border-[hsl(var(--border))] py-2.5 text-sm font-medium hover:bg-[hsl(var(--secondary))]">Cancel</button>
             <button type="submit" disabled={createMutation.isPending} className="flex flex-1 items-center justify-center rounded-xl gradient-primary py-2.5 text-sm font-medium text-white disabled:opacity-50">
-              {createMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Create Campaign'}
+              {createMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : editingCampaign ? 'Update Campaign' : 'Create Campaign'}
             </button>
           </div>
         </form>

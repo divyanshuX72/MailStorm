@@ -44,8 +44,8 @@ export default function DashboardPage() {
         </p>
       </div>
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Stats Cards: 1 col at 320-599px, 2 cols at 600px+, 4 cols on desktop */}
+      <div className="grid grid-cols-1 gap-4 min-[600px]:grid-cols-2 lg:grid-cols-4">
         {statsConfig.map((stat, index) => {
           const Icon = stat.icon;
           const value = statsData ? (statsData as any)[stat.key] : 0;
@@ -56,14 +56,14 @@ export default function DashboardPage() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: index * 0.1 }}
-              className="card-hover rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-6"
+              className="card-hover rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 sm:p-6"
             >
-              <div className="flex items-center justify-between">
-                <div>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
                   <p className="text-sm font-medium text-[hsl(var(--muted-foreground))]">
                     {stat.label}
                   </p>
-                  <p className="mt-2 text-3xl font-bold text-[hsl(var(--foreground))]">
+                  <p className="mt-2 text-2xl font-bold text-[hsl(var(--foreground))] sm:text-3xl">
                     {isLoading ? (
                       <span className="skeleton inline-block h-8 w-20" />
                     ) : (
@@ -75,7 +75,7 @@ export default function DashboardPage() {
                   </p>
                 </div>
                 <div
-                  className="flex h-12 w-12 items-center justify-center rounded-2xl"
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl"
                   style={{ backgroundColor: `${stat.color}15` }}
                 >
                   <Icon className="h-6 w-6" style={{ color: stat.color }} />
@@ -87,7 +87,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Additional Stats Row */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 min-[600px]:grid-cols-3">
         {[
           { label: 'Pending', value: statsData?.emailsPending || 0, icon: Mail, color: 'hsl(var(--warning))' },
           { label: 'Failed', value: statsData?.emailsFailed || 0, icon: XCircle, color: 'hsl(var(--destructive))' },
@@ -100,10 +100,10 @@ export default function DashboardPage() {
             transition={{ delay: 0.4 + index * 0.1 }}
             className="flex items-center gap-4 rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5"
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl" style={{ backgroundColor: `${item.color}15` }}>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={{ backgroundColor: `${item.color}15` }}>
               <item.icon className="h-5 w-5" style={{ color: item.color }} />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-2xl font-bold text-[hsl(var(--foreground))]">
                 {isLoading ? <span className="skeleton inline-block h-7 w-12" /> : item.value.toLocaleString()}
               </p>
@@ -118,7 +118,7 @@ export default function DashboardPage() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.6 }}
-        className="rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-6"
+        className="rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 sm:p-6"
       >
         <h2 className="mb-4 text-lg font-semibold text-[hsl(var(--foreground))]">Recent Campaigns</h2>
         {historyData && Array.isArray(historyData) && historyData.length > 0 ? (
@@ -126,27 +126,27 @@ export default function DashboardPage() {
             {historyData.map((campaign: any) => (
               <div
                 key={campaign.id}
-                className="flex items-center justify-between rounded-xl border border-[hsl(var(--border))] p-4 transition-colors hover:bg-[hsl(var(--secondary)/0.5)]"
+                className="flex flex-col gap-3 rounded-xl border border-[hsl(var(--border))] p-4 transition-colors hover:bg-[hsl(var(--secondary)/0.5)] sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[hsl(var(--primary)/0.1)]">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[hsl(var(--primary)/0.1)]">
                     <Send className="h-5 w-5 text-[hsl(var(--primary))]" />
                   </div>
-                  <div>
-                    <p className="font-medium text-[hsl(var(--foreground))]">{campaign.name}</p>
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-[hsl(var(--foreground))]">{campaign.name}</p>
                     <p className="text-xs text-[hsl(var(--muted-foreground))]">
                       {new Date(campaign.createdAt).toLocaleDateString()}
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-4">
-                  <div className="text-right">
+                <div className="flex items-center justify-between gap-4 sm:justify-end">
+                  <div className="sm:text-right">
                     <p className="text-sm font-medium text-[hsl(var(--foreground))]">
                       {campaign.sent}/{campaign.totalRecipients}
                     </p>
                     <p className="text-xs text-[hsl(var(--muted-foreground))]">sent</p>
                   </div>
-                  <span className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
+                  <span className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-medium ${
                     campaign.status === 'COMPLETED' ? 'badge-success' :
                     campaign.status === 'RUNNING' ? 'badge-info' :
                     campaign.status === 'FAILED' ? 'badge-error' :

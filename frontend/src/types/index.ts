@@ -68,6 +68,7 @@ export interface Template {
   type: 'HTML' | 'PLAIN';
   variables?: string;
   isActive: boolean;
+  storedFiles?: StoredFileItem[];
   userId: string;
   createdAt: string;
   updatedAt: string;
@@ -96,8 +97,9 @@ export interface Campaign {
   smtpAccountId: string;
   templateId: string;
   smtpAccount?: { name: string; provider: string };
-  template?: { name: string };
-  _count?: { recipients: number; attachments: number };
+  template?: { name: string; storedFiles?: StoredFileItem[] };
+  storedFiles?: StoredFileItem[];
+  _count?: { recipients: number; attachments: number; storedFiles?: number };
   createdAt: string;
   updatedAt: string;
 }
@@ -132,6 +134,23 @@ export interface NotificationItem {
   isRead: boolean;
   link?: string | null;
   userId: string;
+  createdAt: string;
+}
+
+export type FileDeliveryMode = 'ATTACHMENT' | 'DOWNLOAD_LINK' | 'INLINE_IMAGE';
+export type FileAccessType = 'PUBLIC' | 'EXPIRING';
+
+export interface StoredFileItem {
+  id: string;
+  originalName: string;
+  safeName: string;
+  mimeType: string;
+  size: number;
+  deliveryMode: FileDeliveryMode;
+  accessType: FileAccessType;
+  downloadToken: string;
+  expiresAt?: string | null;
+  downloadCount: number;
   createdAt: string;
 }
 

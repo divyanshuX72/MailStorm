@@ -3,14 +3,15 @@
  * In-memory queue with concurrency control and rate limiting
  */
 
-import { emailService } from './email.service';
+import { emailService, EmailAttachmentInput } from './email.service';
 import { notificationService } from './notification.service';
+import { getPublicBaseUrl, MAX_TOTAL_EMAIL_ATTACHMENT_BYTES } from './file.service';
 import { campaignRepository } from '../repositories/campaign.repository';
 import { smtpRepository } from '../repositories/smtp.repository';
 import { delay } from '../utils/helpers';
 import logger from '../utils/logger';
 import prisma from '../config/database';
-import { Campaign, SmtpAccount, Template, Contact, CampaignRecipient } from '@prisma/client';
+import { Campaign, SmtpAccount, Template, Contact, CampaignRecipient, StoredFile } from '@prisma/client';
 
 interface QueuedCampaign {
   campaignId: string;
@@ -30,8 +31,11 @@ class QueueService {
       where: { id: campaignId },
       include: {
         smtpAccount: true,
-        template: true,
+        template: {
+          include: { storedFiles: true },
+        },
         attachments: true,
+        storedFiles: true,
       },
     });
 
@@ -142,19 +146,109 @@ class QueueService {
    */
   private async processCampaign(campaign: Campaign & {
     smtpAccount: SmtpAccount;
-    template: Template;
+    template: Template & { storedFiles?: StoredFile[] };
     attachments: Array<{ filename: string; originalName: string; path: string }>;
+    storedFiles?: StoredFile[];
   }): Promise<void> {
     const batchSize = campaign.batchSize || 50;
     const delayMs = campaign.delayMs || 1000;
 
     logger.info(`Processing campaign: ${campaign.name} (batch: ${batchSize}, delay: ${delayMs}ms)`);
 
-    // Prepare attachments
-    const attachments = campaign.attachments.map((a) => ({
+    // Combine campaign files + template files (deduplicated by id)
+    const fileMap = new Map<string, StoredFile>();
+    for (const f of campaign.template?.storedFiles || []) {
+      fileMap.set(f.id, f);
+    }
+    for (const f of campaign.storedFiles || []) {
+      fileMap.set(f.id, f);
+    }
+    const allStoredFiles = Array.from(fileMap.values());
+
+    // Build MIME attachments (legacy disk attachments + persistent StoredFile attachments & inline images)
+    const attachments: EmailAttachmentInput[] = campaign.attachments.map((a) => ({
       filename: a.originalName,
       path: a.path,
     }));
+
+    let totalMimeBytes = 0;
+    const downloadLinkFiles: StoredFile[] = [];
+    const inlineImageFiles: StoredFile[] = [];
+
+    for (const file of allStoredFiles) {
+      if (file.deliveryMode === 'ATTACHMENT') {
+        if (!file.content) {
+          throw new Error(`Attachment "${file.originalName}" has no stored content`);
+        }
+        totalMimeBytes += file.size;
+        if (totalMimeBytes > MAX_TOTAL_EMAIL_ATTACHMENT_BYTES) {
+          throw new Error('Total email MIME attachments exceed 20 MB provider limit');
+        }
+        attachments.push({
+          filename: file.originalName,
+          content: Buffer.from(file.content),
+          contentType: file.mimeType,
+        });
+      } else if (file.deliveryMode === 'INLINE_IMAGE') {
+        if (!file.content) {
+          throw new Error(`Inline image "${file.originalName}" has no stored content`);
+        }
+        inlineImageFiles.push(file);
+        attachments.push({
+          filename: file.originalName,
+          content: Buffer.from(file.content),
+          contentType: file.mimeType,
+          cid: file.id,
+        });
+      } else if (file.deliveryMode === 'DOWNLOAD_LINK') {
+        downloadLinkFiles.push(file);
+      }
+    }
+
+    // Build inline image HTML & download link HTML/Text suffixes
+    const baseUrl = getPublicBaseUrl();
+    let extraHtmlSuffix = '';
+    let extraTextSuffix = '';
+
+    const unembeddedInlineImages = inlineImageFiles.filter(
+      (img) => !(campaign.template.htmlContent || '').includes(`cid:${img.id}`)
+    );
+    if (unembeddedInlineImages.length > 0) {
+      extraHtmlSuffix += `
+        <div style="margin-top:20px;">
+          ${unembeddedInlineImages
+            .map(
+              (img) =>
+                `<div style="margin-bottom:12px;"><img src="cid:${img.id}" alt="${img.originalName}" style="max-width:100%;height:auto;border-radius:8px;" /></div>`
+            )
+            .join('')}
+        </div>`;
+    }
+
+    if (downloadLinkFiles.length > 0) {
+      const linksListHtml = downloadLinkFiles
+        .map((f) => {
+          const url = `${baseUrl}/api/files/download/${f.downloadToken}`;
+          const sizeLabel = f.size >= 1024 * 1024 ? `${(f.size / (1024 * 1024)).toFixed(2)} MB` : `${Math.max(1, Math.round(f.size / 1024))} KB`;
+          const expiryNote =
+            f.accessType === 'EXPIRING' && f.expiresAt
+              ? ` <span style="color:#64748b;font-size:12px;">(Expires ${new Date(f.expiresAt).toLocaleDateString()})</span>`
+              : '';
+          return `<li style="margin-bottom:8px;"><a href="${url}" style="color:#4f46e5;font-weight:600;text-decoration:underline;">${f.originalName}</a> <span style="color:#64748b;font-size:12px;">(${sizeLabel})</span>${expiryNote}</li>`;
+        })
+        .join('');
+
+      extraHtmlSuffix += `
+        <div style="margin-top:24px;padding:16px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;font-family:system-ui,sans-serif;">
+          <p style="margin:0 0 10px;font-size:14px;font-weight:600;color:#0f172a;">Downloadable Files</p>
+          <ul style="margin:0;padding-left:18px;font-size:14px;color:#334155;">${linksListHtml}</ul>
+        </div>`;
+
+      const linksListText = downloadLinkFiles
+        .map((f) => `- ${f.originalName}: ${baseUrl}/api/files/download/${f.downloadToken}`)
+        .join('\n');
+      extraTextSuffix += `\n\nDownloadable Files:\n${linksListText}`;
+    }
 
     try {
       while (true) {
@@ -223,7 +317,9 @@ class QueueService {
               campaign.template,
               recipient.contact,
               campaign.subject,
-              attachments.length > 0 ? attachments : undefined
+              attachments.length > 0 ? attachments : undefined,
+              extraHtmlSuffix || undefined,
+              extraTextSuffix || undefined
             );
 
             if (result.success) {

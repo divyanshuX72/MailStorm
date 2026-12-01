@@ -3,6 +3,7 @@
  */
 
 import { templateRepository } from '../repositories/template.repository';
+import { fileService } from './file.service';
 import { AppError, replaceTemplateVariables, sanitizeHtml } from '../utils/helpers';
 import { parsePagination, createPaginationMeta, parseSort } from '../utils/pagination';
 import { TemplateInput, PaginatedResponse } from '../types';
@@ -28,8 +29,12 @@ class TemplateService {
       user: { connect: { id: userId } },
     });
 
+    if (input.fileIds) {
+      await fileService.linkFilesToTarget(userId, input.fileIds, { templateId: template.id });
+    }
+
     await this.logActivity(userId, 'CREATE', template.id);
-    return template;
+    return (await templateRepository.findById(template.id)) || template;
   }
 
   /**
@@ -83,7 +88,8 @@ class TemplateService {
       throw new AppError('Template not found', 404);
     }
 
-    const updateData: any = { ...input };
+    const { fileIds, ...restInput } = input;
+    const updateData: any = { ...restInput };
 
     if (input.htmlContent) {
       updateData.htmlContent = sanitizeHtml(input.htmlContent);
@@ -96,8 +102,11 @@ class TemplateService {
     }
 
     const updated = await templateRepository.update(id, updateData);
+    if (fileIds) {
+      await fileService.linkFilesToTarget(userId, fileIds, { templateId: id });
+    }
     await this.logActivity(userId, 'UPDATE', id);
-    return updated;
+    return (await templateRepository.findById(id)) || updated;
   }
 
   /**

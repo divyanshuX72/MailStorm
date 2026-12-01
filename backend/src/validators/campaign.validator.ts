@@ -15,6 +15,7 @@ export const createCampaignSchema = z.object({
   batchSize: z.number().int().min(1).max(500).optional(),
   delayMs: z.number().int().min(100).max(60000).optional(),
   retryAttempts: z.number().int().min(0).max(5).optional(),
+  fileIds: z.array(z.string().uuid()).optional(),
 });
 
 export const updateCampaignSchema = createCampaignSchema.partial();

@@ -1,6 +1,6 @@
 /**
  * Dashboard Layout — Main App Shell
- * Sidebar + Header + Main Content Area
+ * Responsive: mobile drawer (<= 768px) + collapsible desktop sidebar (>= 769px)
  */
 
 import { useState } from 'react';
@@ -11,21 +11,27 @@ import { cn } from '@/lib/utils';
 
 export default function DashboardLayout() {
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isMobileOpen, setIsMobileOpen] = useState(false);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[hsl(var(--background))]">
-      {/* Sidebar */}
-      <Sidebar isCollapsed={isCollapsed} onToggle={() => setIsCollapsed(!isCollapsed)} />
+    <div className="flex min-h-[100dvh] bg-[hsl(var(--background))]">
+      {/* Sidebar / Mobile Navigation Drawer */}
+      <Sidebar
+        isCollapsed={isCollapsed}
+        onToggle={() => setIsCollapsed(!isCollapsed)}
+        isMobileOpen={isMobileOpen}
+        onCloseMobile={() => setIsMobileOpen(false)}
+      />
 
       {/* Main Content */}
       <div
         className={cn(
-          'flex flex-1 flex-col sidebar-transition',
-          isCollapsed ? 'ml-[70px]' : 'ml-[260px]'
+          'flex min-w-0 flex-1 flex-col sidebar-transition ml-0',
+          isCollapsed ? 'min-[769px]:ml-[70px]' : 'min-[769px]:ml-[260px]'
         )}
       >
-        <Header />
-        <main className="flex-1 overflow-y-auto">
+        <Header onOpenMobileMenu={() => setIsMobileOpen(true)} />
+        <main className="flex-1 min-w-0">
           <div className="page-container animate-fade-in">
             <Outlet />
           </div>

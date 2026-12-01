@@ -6,16 +6,18 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { templatesApi } from '@/services/data.service';
 import { Modal } from '@/components/ui/Modal';
+import { FileManagerSection } from '@/components/ui/FileManagerSection';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
-import type { Template } from '@/types';
-import { Plus, FileText, Trash2, Edit, Eye, Loader2, Code, Type } from 'lucide-react';
+import type { StoredFileItem, Template } from '@/types';
+import { Plus, FileText, Trash2, Edit, Eye, Loader2, Code, Type, Paperclip } from 'lucide-react';
 
 export default function TemplatesPage() {
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
   const [editingTemplate, setEditingTemplate] = useState<Template | null>(null);
+  const [attachedFiles, setAttachedFiles] = useState<StoredFileItem[]>([]);
   const [form, setForm] = useState({ name: '', subject: '', htmlContent: '', textContent: '', type: 'HTML' as 'HTML' | 'PLAIN' });
 
   const { data: templatesData, isLoading } = useQuery({
@@ -34,10 +36,16 @@ export default function TemplatesPage() {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['templates'] }); toast.success('Deleted'); },
   });
 
-  const resetForm = () => { setForm({ name: '', subject: '', htmlContent: '', textContent: '', type: 'HTML' }); setShowForm(false); setEditingTemplate(null); };
+  const resetForm = () => {
+    setForm({ name: '', subject: '', htmlContent: '', textContent: '', type: 'HTML' });
+    setAttachedFiles([]);
+    setShowForm(false);
+    setEditingTemplate(null);
+  };
 
   const handleEdit = (template: Template) => {
     setForm({ name: template.name, subject: template.subject, htmlContent: template.htmlContent || '', textContent: template.textContent || '', type: template.type });
+    setAttachedFiles(template.storedFiles || []);
     setEditingTemplate(template);
     setShowForm(true);
   };
@@ -46,12 +54,12 @@ export default function TemplatesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-[hsl(var(--foreground))]">Templates</h1>
           <p className="mt-1 text-sm text-[hsl(var(--muted-foreground))]">Email templates with variable support</p>
         </div>
-        <button onClick={() => { resetForm(); setShowForm(true); }} className="flex items-center gap-2 rounded-xl gradient-primary px-4 py-2.5 text-sm font-medium text-white shadow-lg shadow-[hsl(var(--primary)/0.3)] hover:opacity-90"><Plus className="h-4 w-4" /> New Template</button>
+        <button onClick={() => { resetForm(); setShowForm(true); }} className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl gradient-primary px-4 py-2.5 text-sm font-medium text-white shadow-lg shadow-[hsl(var(--primary)/0.3)] hover:opacity-90 sm:w-auto"><Plus className="h-4 w-4" /> New Template</button>
       </div>
 
       {/* Template Cards */}
@@ -73,7 +81,14 @@ export default function TemplatesPage() {
                 </div>
               </div>
               <p className="mb-3 text-sm text-[hsl(var(--muted-foreground))] line-clamp-2">{template.subject}</p>
-              <p className="mb-4 text-xs text-[hsl(var(--muted-foreground)/0.7)]">Created {new Date(template.createdAt).toLocaleDateString()}</p>
+              <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-[hsl(var(--muted-foreground)/0.7)]">
+                <span>Created {new Date(template.createdAt).toLocaleDateString()}</span>
+                {template.storedFiles && template.storedFiles.length > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[hsl(var(--primary)/0.1)] px-2 py-0.5 text-[hsl(var(--primary))]">
+                    <Paperclip className="h-3 w-3" /> {template.storedFiles.length} file(s)
+                  </span>
+                )}
+              </div>
               <div className="mt-auto flex items-center gap-1.5 border-t border-[hsl(var(--border))] pt-3">
                 <button onClick={() => handleEdit(template)} className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--secondary))]" title="Edit"><Edit className="h-4 w-4" /></button>
                 <button onClick={() => setPreviewHtml(template.htmlContent || template.textContent || '')} className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--secondary))]" title="Preview"><Eye className="h-4 w-4" /></button>
@@ -92,20 +107,39 @@ export default function TemplatesPage() {
 
       {/* Create/Edit Form Modal */}
       <Modal isOpen={showForm} onClose={resetForm} title={`${editingTemplate ? 'Edit' : 'Create'} Template`} maxWidth="max-w-2xl">
-        <form onSubmit={(e) => { e.preventDefault(); createMutation.mutate(form); }} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+        <form onSubmit={(e) => { e.preventDefault(); createMutation.mutate({ ...form, fileIds: attachedFiles.map((f) => f.id) }); }} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div><label className="mb-1 block text-sm font-medium">Template Name *</label><input value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} className="h-10 w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] px-3 text-sm outline-none focus:border-[hsl(var(--primary))]" required /></div>
             <div><label className="mb-1 block text-sm font-medium">Type</label><select value={form.type} onChange={e => setForm(p => ({ ...p, type: e.target.value as any }))} className="h-10 w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] px-3 text-sm outline-none"><option value="HTML">HTML</option><option value="PLAIN">Plain Text</option></select></div>
           </div>
           <div><label className="mb-1 block text-sm font-medium">Subject *</label><input value={form.subject} onChange={e => setForm(p => ({ ...p, subject: e.target.value }))} className="h-10 w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] px-3 text-sm outline-none focus:border-[hsl(var(--primary))]" placeholder="Hello {{name}}!" required /></div>
-          <div className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary)/0.5)] p-2 text-xs text-[hsl(var(--muted-foreground))]">
-            Variables: <code className="text-[hsl(var(--primary))]">{'{{name}}'}</code> <code className="text-[hsl(var(--primary))]">{'{{email}}'}</code> <code className="text-[hsl(var(--primary))]">{'{{company}}'}</code> <code className="text-[hsl(var(--primary))]">{'{{phone}}'}</code> <code className="text-[hsl(var(--primary))]">{'{{firstName}}'}</code> <code className="text-[hsl(var(--primary))]">{'{{lastName}}'}</code>
+          <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--secondary)/0.5)] p-2.5 text-xs text-[hsl(var(--muted-foreground))]">
+            <span>Variables:</span>
+            <code className="text-[hsl(var(--primary))]">{'{{name}}'}</code>
+            <code className="text-[hsl(var(--primary))]">{'{{email}}'}</code>
+            <code className="text-[hsl(var(--primary))]">{'{{company}}'}</code>
+            <code className="text-[hsl(var(--primary))]">{'{{phone}}'}</code>
+            <code className="text-[hsl(var(--primary))]">{'{{firstName}}'}</code>
+            <code className="text-[hsl(var(--primary))]">{'{{lastName}}'}</code>
           </div>
           {form.type === 'HTML' ? (
             <div><label className="mb-1 block text-sm font-medium">HTML Content</label><textarea value={form.htmlContent} onChange={e => setForm(p => ({ ...p, htmlContent: e.target.value }))} className="min-h-[200px] w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-3 font-mono text-sm outline-none focus:border-[hsl(var(--primary))]" placeholder="<h1>Hello {{name}}</h1>" /></div>
           ) : (
             <div><label className="mb-1 block text-sm font-medium">Text Content</label><textarea value={form.textContent} onChange={e => setForm(p => ({ ...p, textContent: e.target.value }))} className="min-h-[200px] w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] p-3 text-sm outline-none focus:border-[hsl(var(--primary))]" placeholder="Hello {{name}}," /></div>
           )}
+          <FileManagerSection
+            files={attachedFiles}
+            onChange={setAttachedFiles}
+            templateId={editingTemplate?.id}
+            onInsertInlineImage={(file) => {
+              if (form.type === 'HTML') {
+                setForm((p) => ({
+                  ...p,
+                  htmlContent: `${p.htmlContent}\n<p><img src="cid:${file.id}" alt="${file.originalName}" style="max-width:100%;height:auto;" /></p>`.trim(),
+                }));
+              }
+            }}
+          />
           <div className="flex gap-3 pt-4 mt-4 border-t border-[hsl(var(--border))]">
             <button type="button" onClick={resetForm} className="flex-1 rounded-xl border border-[hsl(var(--border))] py-2.5 text-sm font-medium hover:bg-[hsl(var(--secondary))]">Cancel</button>
             <button type="submit" disabled={createMutation.isPending} className="flex flex-1 items-center justify-center rounded-xl gradient-primary py-2.5 text-sm font-medium text-white disabled:opacity-50">{createMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : editingTemplate ? 'Update' : 'Create'}</button>
