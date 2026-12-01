@@ -51,11 +51,11 @@ export default function CampaignsPage() {
 
   const [form, setForm] = useState({
     name: '', subject: '', smtpAccountId: '', templateId: '',
-    contactGroup: '', batchSize: 50, delayMs: 1000,
+    contactGroup: '',
   });
 
   const resetCampaignForm = () => {
-    setForm({ name: '', subject: '', smtpAccountId: '', templateId: '', contactGroup: '', batchSize: 50, delayMs: 1000 });
+    setForm({ name: '', subject: '', smtpAccountId: '', templateId: '', contactGroup: '' });
     setAttachedFiles([]);
     setEditingCampaign(null);
     setShowForm(false);
@@ -68,8 +68,6 @@ export default function CampaignsPage() {
       smtpAccountId: campaign.smtpAccountId,
       templateId: campaign.templateId,
       contactGroup: campaign.contactGroup || '',
-      batchSize: campaign.batchSize,
-      delayMs: campaign.delayMs,
     });
     setAttachedFiles(campaign.storedFiles || []);
     setEditingCampaign(campaign);
@@ -381,7 +379,7 @@ export default function CampaignsPage() {
 
       {/* Create/Edit Campaign Modal */}
       <Modal isOpen={showForm} onClose={resetCampaignForm} title={editingCampaign ? 'Edit Campaign' : 'Create Campaign'} maxWidth="max-w-xl">
-        <form onSubmit={(e) => { e.preventDefault(); createMutation.mutate({ ...form, batchSize: Number(form.batchSize), delayMs: Number(form.delayMs), fileIds: attachedFiles.map((f) => f.id) }); }} className="space-y-4">
+        <form onSubmit={(e) => { e.preventDefault(); createMutation.mutate({ ...form, fileIds: attachedFiles.map((f) => f.id) }); }} className="space-y-4">
           <div><label className="mb-1 block text-sm font-medium">Campaign Name *</label><input value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} className={inputClass} placeholder="July Newsletter" required /></div>
           <div><label className="mb-1 block text-sm font-medium">Subject Line *</label><input value={form.subject} onChange={e => setForm(p => ({ ...p, subject: e.target.value }))} className={inputClass} placeholder="Hello {{name}}!" required /></div>
 
@@ -404,11 +402,6 @@ export default function CampaignsPage() {
               <option value="">Select group</option>
               {groups?.map(g => <option key={g.name} value={g.name}>{g.name} ({g.count})</option>)}
             </select>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div><label className="mb-1 block text-sm font-medium">Batch Size</label><input type="number" value={form.batchSize} onChange={e => setForm(p => ({ ...p, batchSize: Number(e.target.value) }))} className={inputClass} min={1} max={500} /></div>
-            <div><label className="mb-1 block text-sm font-medium">Delay (ms)</label><input type="number" value={form.delayMs} onChange={e => setForm(p => ({ ...p, delayMs: Number(e.target.value) }))} className={inputClass} min={100} max={60000} /></div>
           </div>
 
           <FileManagerSection

@@ -7,7 +7,7 @@ import { emailService, EmailAttachmentInput } from './email.service';
 import { notificationService } from './notification.service';
 import { getPublicBaseUrl, MAX_TOTAL_EMAIL_ATTACHMENT_BYTES } from './file.service';
 import { campaignRepository } from '../repositories/campaign.repository';
-import { delay, AppError } from '../utils/helpers';
+import { AppError } from '../utils/helpers';
 import logger from '../utils/logger';
 import prisma from '../config/database';
 import { Campaign, SmtpAccount, Template, StoredFile } from '@prisma/client';
@@ -208,8 +208,7 @@ class QueueService {
       return this.getProgress(campaignId);
     }
 
-    const batchLimit = Math.min(campaign.batchSize || 50, maxItems);
-    const claimed = await campaignRepository.claimRecipientsBatch(campaignId, batchLimit);
+    const claimed = await campaignRepository.claimRecipientsBatch(campaignId, maxItems);
 
     if (claimed.length === 0) {
       const reconciled = await campaignRepository.updateCampaignStats(campaignId);
@@ -405,10 +404,7 @@ class QueueService {
     attachments: Array<{ filename: string; originalName: string; path: string }>;
     storedFiles?: StoredFile[];
   }): Promise<void> {
-    const batchSize = campaign.batchSize || 50;
-    const delayMs = campaign.delayMs || 1000;
-
-    logger.info(`Processing campaign: ${campaign.name} (batch: ${batchSize}, delay: ${delayMs}ms)`);
+    logger.info(`Processing campaign: ${campaign.name}`);
 
     try {
       const prepared = this.prepareMessageAssets(campaign);
@@ -435,7 +431,7 @@ class QueueService {
           break;
         }
 
-        const claimed = await campaignRepository.claimRecipientsBatch(campaign.id, batchSize);
+        const claimed = await campaignRepository.claimRecipientsBatch(campaign.id, 50);
         if (claimed.length === 0) {
           const reconciled = await campaignRepository.updateCampaignStats(campaign.id);
           this.activeCampaigns.delete(campaign.id);
@@ -470,8 +466,6 @@ class QueueService {
 
           await campaignRepository.updateCampaignStats(campaign.id);
         }
-
-        await delay(delayMs);
       }
     } catch (error: any) {
       logger.error(`Campaign processing failed: ${campaign.id}`, { error: error.message });

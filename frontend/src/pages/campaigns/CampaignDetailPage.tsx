@@ -226,8 +226,6 @@ export default function CampaignDetailPage() {
             { label: 'Template', value: campaign.template?.name || '—' },
             { label: 'SMTP', value: campaign.smtpAccount ? `${campaign.smtpAccount.name} (${campaign.smtpAccount.provider})` : '—' },
             { label: 'Contact Group', value: campaign.contactGroup || '—' },
-            { label: 'Batch Size', value: campaign.batchSize },
-            { label: 'Delay', value: `${campaign.delayMs}ms` },
             { label: 'Created', value: new Date(campaign.createdAt).toLocaleString() },
             { label: 'Started', value: campaign.startedAt ? new Date(campaign.startedAt).toLocaleString() : '—' },
             { label: 'Completed', value: campaign.completedAt ? new Date(campaign.completedAt).toLocaleString() : '—' },

@@ -12,8 +12,6 @@ export const createCampaignSchema = z.object({
   contactGroup: z.string().max(100).optional().nullable(),
   contactIds: z.array(z.string().uuid()).optional(),
   scheduledAt: z.string().datetime().optional().nullable(),
-  batchSize: z.number().int().min(1).max(500).optional(),
-  delayMs: z.number().int().min(100).max(60000).optional(),
   retryAttempts: z.number().int().min(0).max(5).optional(),
   fileIds: z.array(z.string().uuid()).optional(),
 });
