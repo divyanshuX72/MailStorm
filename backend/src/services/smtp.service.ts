@@ -125,23 +125,26 @@ class SmtpService {
     }
 
     const startTime = Date.now();
+    const password = decrypt(smtp.encryptedPassword);
+    const transporter = this.createVerificationTransporter(
+      smtp.host,
+      smtp.port,
+      smtp.encryption,
+      smtp.username,
+      password
+    );
 
     try {
-      const password = decrypt(smtp.encryptedPassword);
-      const transporter = this.createTransporter(smtp.host, smtp.port, smtp.encryption, smtp.username, password);
-
-      // Verify connection
       await transporter.verify();
 
-      // Send test email
       await transporter.sendMail({
         from: `"${smtp.fromName}" <${smtp.fromEmail}>`,
         to: testEmail,
-        subject: 'SMTP Test — Email Campaign Manager',
+        subject: 'SMTP Test — MailStorm',
         html: `
           <div style="font-family: Arial, sans-serif; padding: 20px;">
-            <h2>✅ SMTP Connection Test Successful</h2>
-            <p>This is a test email from your Email Campaign Manager.</p>
+            <h2>SMTP Connection Test Successful</h2>
+            <p>This is a test email from MailStorm.</p>
             <p><strong>SMTP Account:</strong> ${smtp.name}</p>
             <p><strong>Provider:</strong> ${smtp.provider}</p>
             <p><strong>Host:</strong> ${smtp.host}:${smtp.port}</p>
@@ -155,27 +158,50 @@ class SmtpService {
 
       return {
         success: true,
-        message: 'SMTP connection test successful. Test email sent.',
+        message: 'SMTP connection verified and test email sent.',
         responseTime,
       };
     } catch (error: any) {
       const responseTime = Date.now() - startTime;
-      logger.error('SMTP test failed', { error: error.message, smtpId: id });
+      const friendlyMessage = this.formatSmtpError(error, smtp.host, smtp.port, smtp.encryption);
+      logger.error('SMTP test failed', { code: error?.code, host: smtp.host, port: smtp.port, smtpId: id });
 
       await notificationService.create({
         userId,
         title: 'SMTP Connection Failed',
-        message: `Test failed for "${smtp.name}" (${smtp.host}:${smtp.port}): ${error.message}`,
+        message: `Test failed for "${smtp.name}" (${smtp.host}:${smtp.port}): ${friendlyMessage}`,
         type: 'ERROR',
         link: '/smtp',
       });
 
       return {
         success: false,
-        message: `SMTP test failed: ${error.message}`,
+        message: friendlyMessage,
         responseTime,
       };
+    } finally {
+      transporter.close();
     }
+  }
+
+  /**
+   * Verify a saved SMTP account connection without sending an email
+   */
+  async verifySavedAccount(id: string, userId: string): Promise<SmtpTestResult> {
+    const smtp = await smtpRepository.findById(id);
+    if (!smtp || smtp.userId !== userId) {
+      throw new AppError('SMTP account not found', 404);
+    }
+
+    const password = decrypt(smtp.encryptedPassword);
+    return this.verifyRawConnection(userId, {
+      host: smtp.host,
+      port: smtp.port,
+      username: smtp.username,
+      password,
+      encryption: smtp.encryption,
+      accountLabel: smtp.name,
+    });
   }
 
   /**
@@ -206,16 +232,36 @@ class SmtpService {
       throw new AppError('Password is required to test connection', 400);
     }
 
+    return this.verifyRawConnection(userId, {
+      host: input.host,
+      port: input.port,
+      username: input.username,
+      password,
+      encryption: input.encryption,
+    });
+  }
+
+  private async verifyRawConnection(
+    userId: string,
+    params: {
+      host: string;
+      port: number;
+      username: string;
+      password: string;
+      encryption: string;
+      accountLabel?: string;
+    }
+  ): Promise<SmtpTestResult> {
     const startTime = Date.now();
+    const transporter = this.createVerificationTransporter(
+      params.host,
+      params.port,
+      params.encryption,
+      params.username,
+      params.password
+    );
 
     try {
-      const transporter = this.createTransporter(
-        input.host,
-        input.port,
-        input.encryption,
-        input.username,
-        password
-      );
       await transporter.verify();
 
       return {
@@ -225,27 +271,98 @@ class SmtpService {
       };
     } catch (error: any) {
       const responseTime = Date.now() - startTime;
+      const friendlyMessage = this.formatSmtpError(error, params.host, params.port, params.encryption);
       logger.error('SMTP credential verification failed', {
-        error: error.message,
-        host: input.host,
-        port: input.port,
+        code: error?.code,
+        host: params.host,
+        port: params.port,
         userId,
       });
 
       await notificationService.create({
         userId,
         title: 'SMTP Connection Failed',
-        message: `Authentication failed for ${input.host}:${input.port}: ${error.message}`,
+        message: `${params.accountLabel ? `"${params.accountLabel}" — ` : ''}${friendlyMessage}`,
         type: 'ERROR',
         link: '/smtp',
       });
 
       return {
         success: false,
-        message: `Connection failed: ${error.message}`,
+        message: friendlyMessage,
         responseTime,
       };
+    } finally {
+      transporter.close();
     }
+  }
+
+  private createVerificationTransporter(
+    host: string,
+    port: number,
+    encryption: string,
+    username: string,
+    password: string
+  ) {
+    return nodemailer.createTransport({
+      host,
+      port,
+      secure: encryption === 'SSL',
+      requireTLS: encryption === 'TLS',
+      ignoreTLS: encryption === 'NONE',
+      auth: { user: username, pass: password },
+      tls: { rejectUnauthorized: false },
+      connectionTimeout: 8000,
+      greetingTimeout: 8000,
+      socketTimeout: 10000,
+    });
+  }
+
+  private formatSmtpError(error: any, host: string, port: number, encryption: string): string {
+    const code = String(error?.code || '').toUpperCase();
+    const msg = String(error?.message || '');
+    const lower = msg.toLowerCase();
+
+    if (
+      code === 'EAUTH' ||
+      error?.responseCode === 535 ||
+      error?.responseCode === 534 ||
+      lower.includes('invalid login') ||
+      lower.includes('authentication failed') ||
+      lower.includes('username and password not accepted') ||
+      lower.includes('application-specific password')
+    ) {
+      return 'Authentication failed — check your username and app password (Gmail, Outlook, and Yahoo require an App Password).';
+    }
+
+    if (
+      code === 'ETIMEDOUT' ||
+      code === 'ESOCKETTIMEDOUT' ||
+      lower.includes('timed out') ||
+      lower.includes('timeout') ||
+      lower.includes('greeting never received')
+    ) {
+      return `Server connection timed out (${host}:${port}) — check host/port or whether outbound SMTP is blocked on this network.`;
+    }
+
+    if (code === 'ECONNREFUSED') {
+      return `Connection refused by ${host}:${port} — check the SMTP host, port, and firewall settings.`;
+    }
+
+    if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
+      return `SMTP host "${host}" could not be found — check the hostname spelling.`;
+    }
+
+    if (
+      lower.includes('wrong version number') ||
+      lower.includes('tls') ||
+      lower.includes('ssl') ||
+      code === 'EPROTO'
+    ) {
+      return `TLS/SSL mismatch (${encryption} on port ${port}) — try Port 587 with TLS or Port 465 with SSL.`;
+    }
+
+    return `SMTP test failed: ${msg || 'Unknown connection error'}`;
   }
 
   /**

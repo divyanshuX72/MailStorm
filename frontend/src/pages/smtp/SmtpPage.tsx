@@ -27,6 +27,7 @@ import {
   EyeOff,
   CheckCircle2,
   AlertCircle,
+  PlugZap,
 } from 'lucide-react';
 
 const PROVIDER_PRESETS: Record<string, { host: string; port: number; encryption: 'TLS' | 'SSL' | 'NONE' }> = {
@@ -64,6 +65,11 @@ export default function SmtpPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testEmail, setTestEmail] = useState('');
+  const [testModalError, setTestModalError] = useState<string | null>(null);
+  const [verifyingCardId, setVerifyingCardId] = useState<string | null>(null);
+  const [cardTestResults, setCardTestResults] = useState<
+    Record<string, { success: boolean; message: string; responseTime?: number }>
+  >({});
   const [showPassword, setShowPassword] = useState(false);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [connectionStatus, setConnectionStatus] = useState<{
@@ -96,7 +102,14 @@ export default function SmtpPage() {
   const createMutation = useMutation({
     mutationFn: (data: Record<string, unknown>) =>
       editingId ? smtpApi.update(editingId, data) : smtpApi.create(data),
-    onSuccess: () => {
+    onSuccess: (_res, _vars) => {
+      if (editingId) {
+        setCardTestResults((prev) => {
+          const next = { ...prev };
+          delete next[editingId];
+          return next;
+        });
+      }
       queryClient.invalidateQueries({ queryKey: ['smtp-accounts'] });
       toast.success(editingId ? 'SMTP account updated' : 'SMTP account created');
       resetForm();
@@ -115,28 +128,110 @@ export default function SmtpPage() {
       encryption: string;
       smtpId?: string;
     }) => smtpApi.testCredentials(payload),
-    onSuccess: (res) => {
+    onSuccess: (res, variables) => {
       const result = res.data.data;
+      const timingSuffix =
+        result?.responseTime !== undefined ? ` (${result.responseTime}ms)` : '';
       if (result?.success) {
+        const msg = `${result.message || 'SMTP connection and authentication succeeded.'}${timingSuffix}`;
         setConnectionStatus({
           success: true,
-          message: result.message || 'SMTP authentication successful.',
+          message: msg,
         });
-        toast.success('SMTP connection verified');
+        if (variables.smtpId) {
+          setCardTestResults((prev) => ({
+            ...prev,
+            [variables.smtpId!]: {
+              success: true,
+              message: result.message || 'SMTP connection verified.',
+              responseTime: result.responseTime,
+            },
+          }));
+        }
+        toast.success(`SMTP connection verified${timingSuffix}`);
       } else {
+        const msg = result?.message || 'SMTP authentication failed.';
         setConnectionStatus({
           success: false,
-          message: result?.message || 'SMTP authentication failed.',
+          message: msg,
         });
+        if (variables.smtpId) {
+          setCardTestResults((prev) => ({
+            ...prev,
+            [variables.smtpId!]: {
+              success: false,
+              message: msg,
+              responseTime: result?.responseTime,
+            },
+          }));
+        }
         queryClient.invalidateQueries({ queryKey: ['notifications'] });
-        toast.error(result?.message || 'SMTP connection failed');
+        toast.error(msg);
       }
     },
-    onError: (error: any) => {
-      const message = error.response?.data?.message || 'Unable to test SMTP connection';
+    onError: (error: any, variables) => {
+      const message =
+        error.response?.data?.message ||
+        error.message ||
+        'Unable to reach SMTP verification endpoint';
       setConnectionStatus({ success: false, message });
+      if (variables?.smtpId) {
+        setCardTestResults((prev) => ({
+          ...prev,
+          [variables.smtpId!]: { success: false, message },
+        }));
+      }
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       toast.error(message);
+    },
+  });
+
+  const verifySavedMutation = useMutation({
+    mutationFn: (id: string) => smtpApi.verifySaved(id),
+    onMutate: (id) => {
+      setVerifyingCardId(id);
+    },
+    onSuccess: (res, id) => {
+      const result = res.data.data;
+      if (result?.success) {
+        setCardTestResults((prev) => ({
+          ...prev,
+          [id]: {
+            success: true,
+            message: result.message || 'SMTP connection verified.',
+            responseTime: result.responseTime,
+          },
+        }));
+        const timing =
+          result.responseTime !== undefined ? ` (${result.responseTime}ms)` : '';
+        toast.success(`SMTP connected${timing}`);
+      } else {
+        const msg = result?.message || 'SMTP connection test failed.';
+        setCardTestResults((prev) => ({
+          ...prev,
+          [id]: {
+            success: false,
+            message: msg,
+            responseTime: result?.responseTime,
+          },
+        }));
+        queryClient.invalidateQueries({ queryKey: ['notifications'] });
+        toast.error(msg);
+      }
+      setVerifyingCardId(null);
+    },
+    onError: (error: any, id) => {
+      const msg =
+        error.response?.data?.message ||
+        error.message ||
+        'Could not test SMTP connection.';
+      setCardTestResults((prev) => ({
+        ...prev,
+        [id]: { success: false, message: msg },
+      }));
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      toast.error(msg);
+      setVerifyingCardId(null);
     },
   });
 
@@ -172,20 +267,49 @@ export default function SmtpPage() {
 
   const testMutation = useMutation({
     mutationFn: ({ id, email }: { id: string; email: string }) => smtpApi.test(id, email),
-    onSuccess: (res) => {
-      const result = res.data.data as any;
+    onSuccess: (res, variables) => {
+      const result = res.data.data;
       if (result?.success) {
-        toast.success('Test email sent!');
+        setCardTestResults((prev) => ({
+          ...prev,
+          [variables.id]: {
+            success: true,
+            message: result.message || `Test email sent to ${variables.email}.`,
+            responseTime: result.responseTime,
+          },
+        }));
+        toast.success(result.message || 'Test email sent!');
+        setTestModalError(null);
+        setTestingId(null);
       } else {
+        const msg = result?.message || 'Test email failed';
+        setTestModalError(msg);
+        setCardTestResults((prev) => ({
+          ...prev,
+          [variables.id]: {
+            success: false,
+            message: msg,
+            responseTime: result?.responseTime,
+          },
+        }));
         queryClient.invalidateQueries({ queryKey: ['notifications'] });
-        toast.error(result?.message || 'Test failed');
+        toast.error(msg);
       }
-      setTestingId(null);
     },
-    onError: () => {
+    onError: (error: any, variables) => {
+      const msg =
+        error.response?.data?.message ||
+        error.message ||
+        'Test email failed — check SMTP credentials and host/port.';
+      setTestModalError(msg);
+      if (variables?.id) {
+        setCardTestResults((prev) => ({
+          ...prev,
+          [variables.id]: { success: false, message: msg },
+        }));
+      }
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
-      toast.error('Test failed');
-      setTestingId(null);
+      toast.error(msg);
     },
   });
 
@@ -360,8 +484,17 @@ export default function SmtpPage() {
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center justify-end gap-1">
                   {smtp.isDefault && <span className="badge-info rounded-md px-2 py-0.5 text-xs">Default</span>}
+                  {cardTestResults[smtp.id] && (
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-xs ${
+                        cardTestResults[smtp.id].success ? 'badge-success' : 'badge-error'
+                      }`}
+                    >
+                      {cardTestResults[smtp.id].success ? 'Connected' : 'Failed'}
+                    </span>
+                  )}
                   <span className={`rounded-md px-2 py-0.5 text-xs ${smtp.isEnabled ? 'badge-success' : 'badge-error'}`}>
                     {smtp.isEnabled ? 'Active' : 'Disabled'}
                   </span>
@@ -380,7 +513,46 @@ export default function SmtpPage() {
                 </p>
               </div>
 
-              <div className="flex items-center gap-1.5 border-t border-[hsl(var(--border))] pt-3">
+              {cardTestResults[smtp.id] && (
+                <div
+                  role="status"
+                  className={`mb-3 flex items-start gap-2 rounded-xl border p-2.5 text-xs leading-relaxed ${
+                    cardTestResults[smtp.id].success
+                      ? 'border-[hsl(var(--success)/0.35)] bg-[hsl(var(--success)/0.08)] text-[hsl(var(--success))]'
+                      : 'border-[hsl(var(--destructive)/0.35)] bg-[hsl(var(--destructive)/0.08)] text-[hsl(var(--destructive))]'
+                  }`}
+                >
+                  {cardTestResults[smtp.id].success ? (
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span>
+                    {cardTestResults[smtp.id].message}
+                    {cardTestResults[smtp.id].responseTime !== undefined && (
+                      <span className="ml-1 opacity-80">
+                        ({cardTestResults[smtp.id].responseTime}ms)
+                      </span>
+                    )}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-[hsl(var(--border))] pt-3">
+                <button
+                  type="button"
+                  onClick={() => verifySavedMutation.mutate(smtp.id)}
+                  disabled={verifyingCardId === smtp.id}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[hsl(var(--primary)/0.35)] bg-[hsl(var(--primary)/0.08)] px-2.5 py-1.5 text-xs font-medium text-[hsl(var(--primary))] transition-colors hover:bg-[hsl(var(--primary)/0.15)] disabled:opacity-50"
+                  title="Verify SMTP host, port & credentials"
+                >
+                  {verifyingCardId === smtp.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <PlugZap className="h-3.5 w-3.5" />
+                  )}
+                  Test Connection
+                </button>
                 <button
                   type="button"
                   onClick={() => handleEdit(smtp)}
@@ -394,6 +566,7 @@ export default function SmtpPage() {
                   onClick={() => {
                     setTestingId(smtp.id);
                     setTestEmail('');
+                    setTestModalError(null);
                   }}
                   className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] transition-colors hover:bg-[hsl(var(--secondary))] hover:text-[hsl(var(--foreground))]"
                   title="Send Test Email"
@@ -721,34 +894,63 @@ export default function SmtpPage() {
       </Modal>
 
       {/* Test SMTP Modal */}
-      <Modal isOpen={!!testingId} onClose={() => setTestingId(null)} title="Send Test Email" maxWidth="max-w-sm">
-        <div className="mb-4">
-          <label htmlFor="smtp-test-email" className={labelClass}>
-            Send test email to
-          </label>
-          <div className="relative">
-            <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
-            <input
-              id="smtp-test-email"
-              type="email"
-              value={testEmail}
-              onChange={(e) => setTestEmail(e.target.value)}
-              className="h-10 w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] pl-10 pr-3 text-sm outline-none focus:border-[hsl(var(--primary))]"
-              placeholder="test@example.com"
-            />
+      <Modal
+        isOpen={!!testingId}
+        onClose={() => {
+          setTestingId(null);
+          setTestModalError(null);
+        }}
+        title="Send Test Email"
+        maxWidth="max-w-sm"
+      >
+        <div className="mb-4 space-y-3">
+          <div>
+            <label htmlFor="smtp-test-email" className={labelClass}>
+              Send test email to
+            </label>
+            <div className="relative">
+              <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
+              <input
+                id="smtp-test-email"
+                type="email"
+                value={testEmail}
+                onChange={(e) => {
+                  setTestEmail(e.target.value);
+                  setTestModalError(null);
+                }}
+                className="h-10 w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] pl-10 pr-3 text-sm outline-none focus:border-[hsl(var(--primary))]"
+                placeholder="test@example.com"
+              />
+            </div>
           </div>
+
+          {testModalError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-[hsl(var(--destructive)/0.4)] bg-[hsl(var(--destructive)/0.1)] p-3 text-xs text-[hsl(var(--destructive))]"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{testModalError}</span>
+            </div>
+          )}
         </div>
         <div className="flex gap-3">
           <button
             type="button"
-            onClick={() => setTestingId(null)}
+            onClick={() => {
+              setTestingId(null);
+              setTestModalError(null);
+            }}
             className="flex-1 rounded-xl border border-[hsl(var(--border))] py-2.5 text-sm font-medium hover:bg-[hsl(var(--secondary))]"
           >
             Cancel
           </button>
           <button
             type="button"
-            onClick={() => testMutation.mutate({ id: testingId!, email: testEmail })}
+            onClick={() => {
+              setTestModalError(null);
+              testMutation.mutate({ id: testingId!, email: testEmail });
+            }}
             disabled={!testEmail || testMutation.isPending}
             className="flex flex-1 items-center justify-center rounded-xl gradient-primary py-2.5 text-sm font-medium text-white disabled:opacity-50"
           >

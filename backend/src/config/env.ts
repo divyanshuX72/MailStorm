@@ -55,10 +55,6 @@ const envSchema = z.object({
   DEFAULT_BATCH_SIZE: z.string().transform(Number).default('50'),
   DEFAULT_DELAY_MS: z.string().transform(Number).default('1000'),
   MAX_RETRY_ATTEMPTS: z.string().transform(Number).default('3'),
-
-  // AI / OpenRouter
-  OPENROUTER_API_KEY: z.string().optional().default(''),
-  OPENROUTER_MODEL: z.string().optional().default('openrouter/auto'),
 });
 
 const parsed = envSchema.safeParse(process.env);

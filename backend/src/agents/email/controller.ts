@@ -122,14 +122,13 @@ class EmailAgentController {
    * Execute an email agent command
    * 
    * Body can contain:
-   * - { command: "natural language text" } → sends to AI parser
    * - { action: "send", params: { templateId, groupName, smtpAccountId } } → direct execution
    * - { action: "run_campaign", params: { campaignId } } → starts a campaign
    */
   async execute(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = req.user!.userId;
-      const { command, action, params } = req.body;
+      const { action, params } = req.body;
 
       // Direct execution with structured params
       if (action === 'send' && params?.templateId && params?.groupName && params?.smtpAccountId) {
@@ -148,72 +147,7 @@ class EmailAgentController {
         return;
       }
 
-      // Natural language command → delegate to existing AI pipeline
-      if (command && typeof command === 'string') {
-        // Import the existing AI pipeline
-        const { processCommand } = await import('../../ai/openrouter.service');
-        const { validateCommand } = await import('../../ai/validation.service');
-        const { executeSendEmail, executeRunCampaign } = await import('../../ai/execution.service');
-
-        const parseResult = await processCommand(userId, command);
-
-        if (!parseResult.success || !parseResult.command) {
-          sendSuccess(res, {
-            success: false,
-            message: parseResult.error || 'Unable to understand command',
-            stage: 'parsing',
-          }, 'Command not understood');
-          return;
-        }
-
-        const validationResult = await validateCommand(userId, parseResult.command);
-
-        if (!validationResult.valid) {
-          sendSuccess(res, {
-            success: false,
-            message: validationResult.errors.join('. '),
-            stage: 'validation',
-            parsedCommand: parseResult.command,
-          }, 'Validation failed');
-          return;
-        }
-
-        // Execute
-        let executionResult;
-        if (validationResult.resolved!.action === 'send_email') {
-          executionResult = await executeSendEmail(
-            userId,
-            validationResult.resolved as any
-          );
-        } else if (validationResult.resolved!.action === 'run_campaign') {
-          executionResult = await executeRunCampaign(
-            userId,
-            validationResult.resolved as any
-          );
-        } else if (validationResult.resolved!.action === 'reply') {
-          executionResult = {
-            success: true,
-            message: (validationResult.resolved as any).message,
-          };
-        } else {
-          sendError(res, 'Unknown action', 400);
-          return;
-        }
-
-        sendSuccess(res, {
-          success: executionResult.success,
-          message: executionResult.message,
-          data: executionResult,
-          meta: {
-            agentId: 'email',
-            action: validationResult.resolved!.action,
-            timestamp: new Date().toISOString(),
-          },
-        }, executionResult.message);
-        return;
-      }
-
-      sendError(res, 'Invalid request. Provide either { command: "..." } or { action: "...", params: { ... } }', 400);
+      sendError(res, 'Invalid request. Provide { action: "...", params: { ... } }', 400);
     } catch (error) {
       next(error);
     }

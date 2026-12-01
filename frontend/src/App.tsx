@@ -22,7 +22,6 @@ import TemplatesPage from '@/pages/templates/TemplatesPage';
 import CampaignsPage from '@/pages/campaigns/CampaignsPage';
 import CampaignDetailPage from '@/pages/campaigns/CampaignDetailPage';
 import ReportsPage from '@/pages/reports/ReportsPage';
-import AiCommandPage from '@/pages/ai/AiCommandPage';
 import ProfilePage from '@/pages/settings/ProfilePage';
 import SettingsPage from '@/pages/settings/SettingsPage';
 import NotFoundPage from '@/pages/NotFoundPage';
@@ -115,7 +114,6 @@ export default function App() {
         <Route path="/campaigns" element={<CampaignsPage />} />
         <Route path="/campaigns/:id" element={<CampaignDetailPage />} />
         <Route path="/reports" element={<ReportsPage />} />
-        <Route path="/ai-command" element={<AiCommandPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>

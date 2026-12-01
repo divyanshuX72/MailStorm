@@ -21,6 +21,7 @@ router.post('/', validateBody(createSmtpSchema), smtpController.create);
 router.put('/:id', validateBody(updateSmtpSchema), smtpController.update);
 router.delete('/:id', smtpController.delete);
 router.post('/:id/test', validateBody(testSmtpSchema), smtpController.test);
+router.post('/:id/verify', smtpController.verifySaved);
 router.patch('/:id/default', smtpController.setDefault);
 router.patch('/:id/toggle', smtpController.toggleEnabled);
 

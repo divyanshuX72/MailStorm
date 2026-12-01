@@ -19,7 +19,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Server,
-  Bot,
   X,
 } from 'lucide-react';
 
@@ -37,7 +36,6 @@ const navItems: NavItem[] = [
   { label: 'Templates', icon: FileText, path: '/templates' },
   { label: 'Campaigns', icon: Send, path: '/campaigns' },
   { label: 'Reports', icon: BarChart3, path: '/reports' },
-  { label: 'AI Command', icon: Bot, path: '/ai-command' },
   { label: 'Settings', icon: Settings, path: '/settings' },
 ];
 

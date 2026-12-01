@@ -15,9 +15,12 @@ export const smtpApi = {
   create: (data: any) => api.post<ApiResponse<SmtpAccount>>('/smtp', data),
   update: (id: string, data: any) => api.put<ApiResponse<SmtpAccount>>(`/smtp/${id}`, data),
   delete: (id: string) => api.delete<ApiResponse>(`/smtp/${id}`),
-  test: (id: string, testEmail: string) => api.post<ApiResponse>(`/smtp/${id}/test`, { testEmail }),
+  test: (id: string, testEmail: string) =>
+    api.post<ApiResponse<{ success: boolean; message: string; responseTime?: number }>>(`/smtp/${id}/test`, { testEmail }),
+  verifySaved: (id: string) =>
+    api.post<ApiResponse<{ success: boolean; message: string; responseTime?: number }>>(`/smtp/${id}/verify`),
   testCredentials: (data: { host: string; port: number; username: string; password?: string; encryption: string; smtpId?: string }) =>
-    api.post<ApiResponse<{ success: boolean; message: string; responseTime: number }>>('/smtp/test-connection', data),
+    api.post<ApiResponse<{ success: boolean; message: string; responseTime?: number }>>('/smtp/test-connection', data),
   setDefault: (id: string) => api.patch<ApiResponse>(`/smtp/${id}/default`),
   toggleEnabled: (id: string) => api.patch<ApiResponse<{ isEnabled: boolean }>>(`/smtp/${id}/toggle`),
   getPresets: () => api.get<ApiResponse>('/smtp/presets'),
